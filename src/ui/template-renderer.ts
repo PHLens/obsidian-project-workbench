@@ -58,7 +58,7 @@ export async function readTemplate(app: App, path: string, variables: Record<str
   return rendered;
 }
 
-export async function createConfiguredNote(app: App, templatePath: string, directory: string, filename: string, variables: Record<string, string>, fallback: string): Promise<{ path: string; content: string; usedTemplater: boolean }> {
+export async function createConfiguredNote(app: App, templatePath: string, directory: string, filename: string, variables: Record<string, string>, fallback: string): Promise<{ path: string; content: string; usedTemplater: boolean; interactiveProblem?: boolean }> {
   validateTemplatePath(templatePath);
   const templateFile = app.vault.getFileByPath(templatePath) as TFile | null;
   if (!templateFile || templateFile.extension !== 'md') throw new Error('找不到模板文件：' + templatePath);
@@ -73,6 +73,18 @@ export async function createConfiguredNote(app: App, templatePath: string, direc
   const runtime = plugin?.templater ?? plugin;
   if (!runtime || typeof runtime.create_new_note_from_template !== 'function') throw new Error('当前模板需要 Templater，但未找到可用的 Templater 运行时。');
   const expectedPath = directory + '/' + filename + '.md';
+  const interactiveProblem = /tp\.user\.research_capture[\s\S]*["']problem["']/.test(raw);
+  if (interactiveProblem) {
+    if (typeof runtime.write_template_to_file !== 'function') throw new Error('当前 Problem 模板需要 Templater 的写入接口，但当前版本不支持。');
+    const created = await app.vault.create(expectedPath, '');
+    try {
+      await runtime.write_template_to_file(templateFile, created);
+      return { path: expectedPath, content: await app.vault.read(created), usedTemplater: true, interactiveProblem: true };
+    } catch (error) {
+      if (typeof app.vault.delete === 'function') await app.vault.delete(created);
+      throw new Error('Templater 执行失败：' + String(error));
+    }
+  }
   const folder = app.vault.getAbstractFileByPath(directory) ?? directory;
   let created: TFile | undefined;
   try {

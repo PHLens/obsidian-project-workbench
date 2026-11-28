@@ -7468,6 +7468,18 @@ async function createConfiguredNote(app, templatePath, directory, filename, vari
   const runtime = plugin?.templater ?? plugin;
   if (!runtime || typeof runtime.create_new_note_from_template !== "function") throw new Error("\u5F53\u524D\u6A21\u677F\u9700\u8981 Templater\uFF0C\u4F46\u672A\u627E\u5230\u53EF\u7528\u7684 Templater \u8FD0\u884C\u65F6\u3002");
   const expectedPath = directory + "/" + filename + ".md";
+  const interactiveProblem = /tp\.user\.research_capture[\s\S]*["']problem["']/.test(raw);
+  if (interactiveProblem) {
+    if (typeof runtime.write_template_to_file !== "function") throw new Error("\u5F53\u524D Problem \u6A21\u677F\u9700\u8981 Templater \u7684\u5199\u5165\u63A5\u53E3\uFF0C\u4F46\u5F53\u524D\u7248\u672C\u4E0D\u652F\u6301\u3002");
+    const created2 = await app.vault.create(expectedPath, "");
+    try {
+      await runtime.write_template_to_file(templateFile, created2);
+      return { path: expectedPath, content: await app.vault.read(created2), usedTemplater: true, interactiveProblem: true };
+    } catch (error) {
+      if (typeof app.vault.delete === "function") await app.vault.delete(created2);
+      throw new Error("Templater \u6267\u884C\u5931\u8D25\uFF1A" + String(error));
+    }
+  }
   const folder = app.vault.getAbstractFileByPath(directory) ?? directory;
   let created;
   try {
@@ -7578,9 +7590,13 @@ async function prepareNote(app, templatePath, directory, filename, variables, bu
     const file = app.vault.getFileByPath(rendered.path);
     if (!file) throw new Error("Templater \u521B\u5EFA\u7684\u6587\u4EF6\u65E0\u6CD5\u8BFB\u53D6\uFF1A" + rendered.path);
     await app.vault.modify(file, content);
-    return { path: rendered.path, content, createdByTemplater: true };
+    return { path: rendered.path, content, createdByTemplater: true, interactiveProblem: rendered.interactiveProblem };
   }
   return { path: rendered.path, content, createdByTemplater: false };
+}
+function fillProblemOverview(raw, question) {
+  if (!question.trim() || raw.includes(question.trim())) return raw;
+  return raw.replace(/(^##\s+Overview\s*$)/m, "$1\n\n" + question.trim());
 }
 async function readTFile(app, path) {
   const file = app.vault.getFileByPath(path);
@@ -7639,8 +7655,10 @@ async function createProblemForProject(app, projectPath, input, directories = {}
   const projectTitle = project.basename;
   const builtIn = '---\ntype: problem\ntags: [research, problem]\nproject: "[[' + projectTitle + ']]"\nstatus: ' + input.status + "\nstage: " + input.stage + "\nresearch_role: " + input.researchRole + "\n---\n# " + safe + "\n\n## Overview\n\n" + input.question + "\n\n## Next Step\n\n";
   const prepared = await prepareNote(app, templatePaths.problem, directories.problemDirectories?.[0] ?? "Problems", safe, { title: safe, name: safe, question: input.question, project: projectTitle, projectPath, problem: safe, problemPath, status: input.status, stage: input.stage, researchRole: input.researchRole, date: localDate(), goal: "", content: "" }, builtIn, { type: "problem", project: "[[" + projectTitle + "]]", status: input.status, stage: input.stage, research_role: input.researchRole });
-  const created = prepared.createdByTemplater ? app.vault.getFileByPath(problemPath) : await app.vault.create(problemPath, prepared.content);
+  const content = prepared.interactiveProblem ? fillProblemOverview(prepared.content, input.question) : prepared.content;
+  const created = prepared.createdByTemplater ? app.vault.getFileByPath(problemPath) : await app.vault.create(problemPath, content);
   if (!created) throw new Error("\u65E0\u6CD5\u53D6\u5F97\u65B0\u5EFA\u7684\u95EE\u9898\u6587\u4EF6\u3002");
+  if (prepared.createdByTemplater) await app.vault.modify(created, content);
   try {
     const links = (frontmatter) => {
       const current = Array.isArray(frontmatter.problems) ? frontmatter.problems.filter((value) => typeof value === "string") : [];
