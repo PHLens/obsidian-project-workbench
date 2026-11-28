@@ -7463,14 +7463,29 @@ async function createConfiguredNote(app, templatePath, directory, filename, vari
     frontmatterIsValid(content);
     return { path: directory + "/" + filename + ".md", content, usedTemplater: false };
   }
-  const runtime = app.plugins?.getPlugin?.("templater-obsidian")?.templater;
+  const pluginManager = app.plugins;
+  const plugin = pluginManager?.getPlugin?.("templater-obsidian") ?? pluginManager?.plugins?.["templater-obsidian"];
+  const runtime = plugin?.templater ?? plugin;
   if (!runtime || typeof runtime.create_new_note_from_template !== "function") throw new Error("\u5F53\u524D\u6A21\u677F\u9700\u8981 Templater\uFF0C\u4F46\u672A\u627E\u5230\u53EF\u7528\u7684 Templater \u8FD0\u884C\u65F6\u3002");
-  const created = await runtime.create_new_note_from_template(templateFile, directory, filename, false);
-  if (!created || created.path !== directory + "/" + filename + ".md") {
+  const expectedPath = directory + "/" + filename + ".md";
+  const folder = app.vault.getAbstractFileByPath(directory) ?? directory;
+  let created;
+  try {
+    created = await runtime.create_new_note_from_template(templateFile, folder, filename, false);
+  } catch (firstError) {
+    if (folder === directory) throw new Error("Templater \u6267\u884C\u5931\u8D25\uFF1A" + String(firstError));
+    try {
+      created = await runtime.create_new_note_from_template(templateFile, directory, filename, false);
+    } catch (secondError) {
+      throw new Error("Templater \u6267\u884C\u5931\u8D25\uFF1A" + String(secondError));
+    }
+  }
+  const target = created?.path === expectedPath ? created : app.vault.getAbstractFileByPath(expectedPath);
+  if (!target || target.path !== expectedPath) {
     if (created && typeof app.vault.delete === "function") await app.vault.delete(created);
     throw new Error("Templater \u672A\u6309\u9884\u671F\u521B\u5EFA\u76EE\u6807\u6587\u4EF6\uFF0C\u8BF7\u68C0\u67E5\u6A21\u677F\u548C\u76EE\u5F55\u8BBE\u7F6E\u3002");
   }
-  return { path: created.path, content: await app.vault.read(created), usedTemplater: true };
+  return { path: target.path, content: await app.vault.read(target), usedTemplater: true };
 }
 
 // src/ui/vault-writes.ts

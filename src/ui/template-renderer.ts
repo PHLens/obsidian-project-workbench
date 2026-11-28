@@ -68,12 +68,24 @@ export async function createConfiguredNote(app: App, templatePath: string, direc
     frontmatterIsValid(content);
     return { path: directory + '/' + filename + '.md', content, usedTemplater: false };
   }
-  const runtime = (app as any).plugins?.getPlugin?.('templater-obsidian')?.templater;
+  const pluginManager = (app as any).plugins;
+  const plugin = pluginManager?.getPlugin?.('templater-obsidian') ?? pluginManager?.plugins?.['templater-obsidian'];
+  const runtime = plugin?.templater ?? plugin;
   if (!runtime || typeof runtime.create_new_note_from_template !== 'function') throw new Error('当前模板需要 Templater，但未找到可用的 Templater 运行时。');
-  const created = await runtime.create_new_note_from_template(templateFile, directory, filename, false);
-  if (!created || created.path !== directory + '/' + filename + '.md') {
+  const expectedPath = directory + '/' + filename + '.md';
+  const folder = app.vault.getAbstractFileByPath(directory) ?? directory;
+  let created: TFile | undefined;
+  try {
+    created = await runtime.create_new_note_from_template(templateFile, folder, filename, false);
+  } catch (firstError) {
+    if (folder === directory) throw new Error('Templater 执行失败：' + String(firstError));
+    try { created = await runtime.create_new_note_from_template(templateFile, directory, filename, false); }
+    catch (secondError) { throw new Error('Templater 执行失败：' + String(secondError)); }
+  }
+  const target = created?.path === expectedPath ? created : (app.vault.getAbstractFileByPath(expectedPath) as TFile | null);
+  if (!target || target.path !== expectedPath) {
     if (created && typeof app.vault.delete === 'function') await app.vault.delete(created);
     throw new Error('Templater 未按预期创建目标文件，请检查模板和目录设置。');
   }
-  return { path: created.path, content: await app.vault.read(created), usedTemplater: true };
+  return { path: target.path, content: await app.vault.read(target), usedTemplater: true };
 }
