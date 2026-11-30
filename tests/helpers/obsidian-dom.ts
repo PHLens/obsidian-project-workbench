@@ -19,6 +19,8 @@ export class ItemView {
   contentEl: HTMLElement;
   constructor(leaf: WorkspaceLeaf & { app: App }) { this.app = leaf.app; this.contentEl = document.createElement('div'); document.body.appendChild(this.contentEl); }
   registerEvent() {}
+  getState(): Record<string, unknown> { return {}; }
+  async setState(_value: unknown, _result: { history: boolean }): Promise<void> {}
 }
 export class TFile { path: string; basename: string; extension = 'md'; stat = { mtime: 1, size: 1 }; constructor(path: string) { this.path = path; this.basename = path.split('/').pop()!.replace(/\.md$/, ''); } }
 export class Notice { constructor(public message: string) {} }

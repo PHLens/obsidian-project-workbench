@@ -5,6 +5,10 @@
 .rw-shell { max-width: 1480px; min-height: calc(100vh - 44px); margin: 0 auto; overflow: hidden; border: 1px solid var(--rw-border); border-radius: 16px; background: var(--rw-surface); box-shadow: 0 10px 30px color-mix(in srgb, var(--text-normal) 7%, transparent); }
 .rw-topbar { display: grid; grid-template-columns: 240px minmax(260px, 460px) 160px; gap: 20px; align-items: center; min-height: 68px; padding: 12px 20px; border-bottom: 1px solid var(--rw-border); }
 .rw-brand { display:flex; align-items:center; gap:10px; font-size: 16px; }
+.research-workbench.rw-shell button.rw-brand { justify-self:start; margin:0; padding:0; border:0; box-shadow:none; background:transparent; color:inherit; text-align:left; cursor:pointer; }
+.research-workbench.rw-shell button.rw-brand:hover strong { color:var(--rw-accent); }
+.rw-page-navigation { display:flex; flex-wrap:wrap; gap:6px; margin-right:8px; }
+.rw-page-navigation button:disabled { opacity:.4; cursor:default; }
 .rw-brand-icon, .rw-project-mark { display:inline-grid; place-items:center; color: var(--text-on-accent); background: var(--rw-accent); border-radius: 9px; }
 .rw-brand-icon { width: 28px; height: 28px; font-size: 17px; }
 .rw-search-wrap { position:relative; }

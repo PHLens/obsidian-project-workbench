@@ -19,6 +19,9 @@ import { renderRecordsPanel } from '../panels/records-panel';
 import { renderProjectNotePanel } from '../panels/project-note-panel';
 
 export interface WorkbenchActions {
+  goHome: () => void;
+  goBack: () => void;
+  goForward: () => void;
   selectProject: (path: string) => void;
   selectPanel: (panel: WorkbenchViewState['panel']) => void;
   setProblemFilter: (filter: 'all' | 'focus') => void;
@@ -66,6 +69,7 @@ export interface WorkbenchRenderContext {
   files?: VaultFile[];
   inboxProblemPaths?: string[];
   inputConfigured?: boolean;
+  navigation?: { canGoBack: boolean; canGoForward: boolean };
 }
 export interface WorkbenchLayoutState { regions: string[]; navigation: string[]; actions: string[]; problemRows: Array<{ title: string; status?: string; focus: boolean; source: string }>; emptyProblemState: boolean; }
 export function getWorkbenchLayoutState(context: WorkbenchRenderContext): WorkbenchLayoutState {

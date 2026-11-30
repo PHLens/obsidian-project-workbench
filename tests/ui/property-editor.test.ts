@@ -5,6 +5,13 @@ import { renderPropertyButton } from '../../src/ui/components/property-button';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('inline property interactions', () => {
+  it('shows all dropdown choices before typing when the field already has a value', async () => {
+    const { root } = setupDom(); const save = vi.fn(async () => {});
+    openPropertyEditor(root.createEl('button'), { label: '研究阶段', mode: 'single', value: 'inbox', choices: ['inbox', 'analysis', 'evaluation'], onSave: save });
+    expect(Array.from(document.querySelectorAll('.rw-property-option')).map(option => option.textContent)).toEqual(['inbox', 'analysis', 'evaluation']);
+    (Array.from(document.querySelectorAll<HTMLButtonElement>('.rw-property-option')).find(option => option.textContent === 'analysis'))!.click(); await flushUi();
+    expect(save).toHaveBeenCalledWith('analysis');
+  });
   it('edits only the clicked field and does not open the surrounding note', () => {
     const { root } = setupDom(); const openNote = vi.fn(); root.onclick = openNote;
     const edit = vi.fn(); const trigger = renderPropertyButton(root, { path: 'Problems/Q.md', field: 'stage', label: '研究阶段', value: 'evaluation', onEdit: edit });

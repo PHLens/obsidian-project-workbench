@@ -89,7 +89,13 @@ Each Inbox entry supports multiple project/problem associations. Association cha
 
 Click problem status, stage, role, or tags to edit that field. Project status, current gate, and next milestone also support direct editing. Pick an existing value or enter a custom one; Escape cancels. Tags support multiple values, and longer goal text uses save/cancel controls. A note changed externally while its editor is open produces a conflict message and preserves the entered value.
 
+Inline selectors show all available choices before typing. The full problem editor uses native dropdowns for status and research stage, including existing custom values; select **Custom…** to enter another value.
+
 **Problem status** (`status`) describes the problem lifecycle; **Research stage** (`stage`) describes its position in the research process. They are labeled separately on cards, editors, and filters. Updating either leaves the other unchanged. The full problem editor reads the current file when opening and saves only changed fields; a later external edit prevents the write and keeps the draft available.
+
+The workbench title and icon return to the current project home. Header **Back** and **Forward** controls restore visited pages, selected projects, material scopes, search/filter values, and scroll positions using the loaded snapshot. Page state also participates in Obsidian view navigation.
+
+Built-in problem notes include a Dataview list under **Reference**. It lists notes whose `problems` property contains the current problem link, across all Vault directories. Rendering this list requires the Dataview plugin.
 
 ## Adjustable columns and problem cards
 

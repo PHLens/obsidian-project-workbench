@@ -21,7 +21,7 @@ export function openPropertyEditor(anchor: HTMLElement, options: EditorOptions):
   const actions = root.createDiv({ cls: 'rw-editor-actions' });
   const cancel = actions.createEl('button', { text: '取消' });
   const save = actions.createEl('button', { text: '保存', cls: 'mod-cta' }); save.dataset.action = 'save';
-  let saving = false; let closed = false; let highlighted = -1;
+  let saving = false; let closed = false; let highlighted = -1; let filtering = false;
   const close = () => {
     if (closed || saving) return;
     closed = true; root.remove(); doc.removeEventListener('pointerdown', outside, true); doc.removeEventListener('keydown', keydown);
@@ -44,7 +44,7 @@ export function openPropertyEditor(anchor: HTMLElement, options: EditorOptions):
       remove.onclick = () => { tags = tags.filter((item) => item !== tag); render(); };
     }
     if (options.mode !== 'text') {
-      const query = input.value.trim().toLocaleLowerCase();
+      const query = filtering ? input.value.trim().toLocaleLowerCase() : '';
       const choices = [...new Set([...(typeof options.value === 'string' && options.value ? [options.value] : []), ...options.choices])];
       for (const choice of choices.filter((item) => item.toLocaleLowerCase().includes(query) && (options.mode !== 'tags' || !tags.includes(item))).slice(0, 30)) {
         const button = list.createEl('button', { cls: 'rw-property-option', text: choice, attr: { role: 'option', 'aria-selected': 'false' } });
@@ -81,7 +81,7 @@ export function openPropertyEditor(anchor: HTMLElement, options: EditorOptions):
   };
   cancel.onclick = close;
   save.onclick = () => { if (options.mode === 'tags' && input.value.trim()) addTag(input.value); void commit(options.mode === 'tags' ? tags : input.value); };
-  input.oninput = render;
+  input.oninput = () => { filtering = true; render(); };
   root.onclick = (event) => event.stopPropagation();
   doc.addEventListener('pointerdown', outside, true); doc.addEventListener('keydown', keydown); activeEditors.set(doc, close);
   render(); input.focus(); if (options.mode !== 'tags') input.select();

@@ -11,12 +11,12 @@ const project = '---\ntype: project\nproblems: ["[[Problems/Q.md]]"]\n---\n# P';
 const problem = '---\ntype: problem\nstatus: active\nstage: inbox\nresearch_role: mainline\ncustom: kept\n---\n# Q\n\nBody';
 const views: ResearchWorkbenchView[] = [];
 afterEach(() => { views.splice(0).forEach(view => view.onunload()); vi.unstubAllGlobals(); });
-const formInput = (label: string) => document.querySelector<HTMLInputElement>(`.modal-content input[aria-label="${label}"], .modal-content input[aria-label="${label === '问题状态' ? '状态' : label}"]`)!;
+const formInput = (label: string) => document.querySelector<HTMLInputElement | HTMLSelectElement>(`.modal-content [aria-label="${label}"]`)!;
 const save = () => document.querySelector<HTMLButtonElement>('.modal-content button')!.click();
 
-async function start(raw = problem) {
+async function start(raw = problem, extra: Record<string, string> = {}) {
   const dom = setupDom();
-  const test = interactiveVault({ 'Projects/P.md': project, 'Problems/Q.md': raw });
+  const test = interactiveVault({ 'Projects/P.md': project, 'Problems/Q.md': raw, ...extra });
   const view = new ResearchWorkbenchView({ app: test.app } as unknown as WorkspaceLeaf, { projectDirectories: ['Projects'], problemDirectories: ['Problems'] });
   views.push(view); await view.onOpen();
   const edit = async () => { document.querySelector<HTMLButtonElement>('.rw-problem-card button[aria-label="编辑"]')!.click(); await flushUi(); };
@@ -24,6 +24,26 @@ async function start(raw = problem) {
 }
 
 describe('independent problem properties', () => {
+  it('offers native dropdowns with defaults and existing custom values for each field', async () => {
+    const test = await start(problem, { 'Problems/Other.md': '---\ntype: problem\nstatus: investigating\nstage: synthesis\n---\n# Other' });
+    await test.edit();
+    const status = formInput('问题状态') as HTMLSelectElement; const stage = formInput('研究阶段') as HTMLSelectElement;
+    expect(status.tagName).toBe('SELECT'); expect(stage.tagName).toBe('SELECT');
+    expect(Array.from(status.options).map(option => option.value)).toEqual(expect.arrayContaining(['active', 'completed', 'investigating']));
+    expect(Array.from(stage.options).map(option => option.value)).toEqual(expect.arrayContaining(['inbox', 'analysis', 'synthesis']));
+    status.value = 'investigating'; stage.value = 'synthesis'; save(); await flushUi();
+    expect(parseNote({ path: 'Problems/Q.md', content: test.contents.get('Problems/Q.md')! }).frontmatter).toMatchObject({ status: 'investigating', stage: 'synthesis', custom: 'kept' });
+  });
+
+  it('allows new custom values without treating them as predefined dropdown options', async () => {
+    const test = await start(); await test.edit();
+    const select = document.querySelector<HTMLSelectElement>('.modal-content select[aria-label="研究阶段"]'); expect(select).not.toBeNull();
+    select!.value = Array.from(select!.options).find(option => option.textContent === '自定义…')!.value;
+    select!.dispatchEvent(new test.browser.Event('change', { bubbles: true }) as unknown as Event);
+    const custom = document.querySelector<HTMLInputElement>('input[aria-label="自定义研究阶段"]')!; custom.value = 'new-phase';
+    save(); await flushUi();
+    expect(parseNote({ path: 'Problems/Q.md', content: test.contents.get('Problems/Q.md')! }).frontmatter).toMatchObject({ status: 'active', stage: 'new-phase' });
+  });
   it('visibly names both fields and updates lifecycle without changing research stage', async () => {
     const test = await start();
     const card = document.querySelector('.rw-problem-card')!;
@@ -74,12 +94,12 @@ describe('independent problem properties', () => {
 
   it('retains the draft and external changes when the opening hash becomes stale', async () => {
     const test = await start(); await test.edit();
-    formInput('问题状态').value = 'custom-state';
+    formInput('问题状态').value = 'blocked';
     const external = problem + '\nExternal edit'; test.contents.set('Problems/Q.md', external);
     save(); await flushUi();
     expect(test.contents.get('Problems/Q.md')).toBe(external);
     expect(document.querySelector('.modal-content [role=alert]')?.textContent).toContain('冲突');
-    expect(formInput('问题状态').value).toBe('custom-state'); expect(test.modify).not.toHaveBeenCalled();
+    expect(formInput('问题状态').value).toBe('blocked'); expect(test.modify).not.toHaveBeenCalled();
   });
 
   it('does not rewrite a note when no property changed', async () => {

@@ -6779,10 +6779,11 @@ function renderProjectSidebar(container, projects, state, actions, pendingCount 
 var SEARCH_CONTROL_CONTRACT = { inputType: "text", role: "searchbox", iconPointerEvents: "none", iconCount: 1 };
 function renderMainHeader(container, context, actions) {
   const header = container.createDiv({ cls: "rw-topbar" });
-  const brand = header.createDiv({ cls: "rw-brand" });
+  const brand = header.createEl("button", { cls: "rw-brand", type: "button", attr: { "aria-label": "\u8FD4\u56DE\u9879\u76EE\u4E3B\u9875", title: "\u8FD4\u56DE\u5F53\u524D\u9879\u76EE\u4E3B\u9875" } });
   const brandIcon = brand.createSpan({ cls: "rw-brand-icon" });
   renderIcon(brandIcon, "network");
   brand.createEl("strong", { text: "\u7814\u7A76\u5DE5\u4F5C\u53F0" });
+  brand.onclick = actions.goHome;
   const search = header.createDiv({ cls: "rw-search-wrap" });
   const input = search.createEl("input", { cls: "rw-search", type: SEARCH_CONTROL_CONTRACT.inputType, placeholder: "\u641C\u7D22\u9879\u76EE\u3001\u7814\u7A76\u95EE\u9898\u4E0E\u8D44\u6599", value: context.state.query });
   input.setAttribute("role", SEARCH_CONTROL_CONTRACT.role);
@@ -6806,6 +6807,13 @@ function renderMainHeader(container, context, actions) {
   capture.createEl("button", { cls: "rw-button rw-primary", text: "\uFF0B \u65B0\u589E\u8D44\u6599" }).onclick = () => actions.recordIdea();
   capture.createEl("button", { cls: "rw-button", text: "\u5F15\u7528\u7B14\u8BB0" }).onclick = () => actions.addExistingNote();
   const columns = header.createDiv({ cls: "rw-column-controls", attr: { role: "group", "aria-label": "\u5DE5\u4F5C\u53F0\u680F\u5E03\u5C40" } });
+  const navigation = columns.createDiv({ cls: "rw-page-navigation", attr: { role: "group", "aria-label": "\u9875\u9762\u5BFC\u822A" } });
+  const back = navigation.createEl("button", { cls: "rw-button", text: "\u2190 \u8FD4\u56DE", type: "button", attr: { "aria-label": "\u8FD4\u56DE\u4E0A\u4E00\u9875" } });
+  back.disabled = !context.navigation?.canGoBack;
+  back.onclick = actions.goBack;
+  const forward = navigation.createEl("button", { cls: "rw-button", text: "\u524D\u8FDB \u2192", type: "button", attr: { "aria-label": "\u524D\u8FDB\u4E00\u9875" } });
+  forward.disabled = !context.navigation?.canGoForward;
+  forward.onclick = actions.goForward;
   for (const [key, label] of [["left", "\u6536\u8D77\u5BFC\u822A"], ["focus", context.state.panel === "workspace" ? "\u53EA\u770B\u95EE\u9898" : "\u4E13\u6CE8\u4E3B\u533A\u57DF"], ["right", "\u6536\u8D77\u6982\u89C8"]]) {
     if (key === "right" && (context.state.panel !== "workspace" || !context.snapshot)) continue;
     const button = columns.createEl("button", { cls: "rw-button", text: label, type: "button" });
@@ -7509,6 +7517,7 @@ async function createConfiguredNote(app, templatePath, directory, filename, vari
 }
 
 // src/ui/vault-writes.ts
+var PROBLEM_REFERENCE_SECTION = ["## Reference", "", "```dataview", "LIST", "WHERE contains(problems, this.file.link)", "SORT file.mtime DESC", "```", ""].join("\n");
 function sha256(text) {
   let hash = 2166136261;
   for (let i = 0; i < text.length; i++) {
@@ -7546,7 +7555,8 @@ ${problem}
 ## Next Step
 
 - [ ] Define first experiment
-`, project: `---
+
+${PROBLEM_REFERENCE_SECTION}`, project: `---
 type: project
 title: ${JSON.stringify(input.name.trim())}
 tags: [project, research]
@@ -7661,7 +7671,7 @@ async function createProblemForProject(app, projectPath, input, directories = {}
   const project = await readTFile(app, projectPath);
   const projectRaw = await app.vault.read(project);
   const projectTitle = project.basename;
-  const builtIn = '---\ntype: problem\ntags: [research, problem]\nproject: "[[' + projectTitle + ']]"\nstatus: ' + input.status + "\nstage: " + input.stage + "\nresearch_role: " + input.researchRole + "\n---\n# " + safe + "\n\n## Overview\n\n" + input.question + "\n\n## Next Step\n\n";
+  const builtIn = '---\ntype: problem\ntags: [research, problem]\nproject: "[[' + projectTitle + ']]"\nstatus: ' + input.status + "\nstage: " + input.stage + "\nresearch_role: " + input.researchRole + "\n---\n# " + safe + "\n\n## Overview\n\n" + input.question + "\n\n## Next Step\n\n" + PROBLEM_REFERENCE_SECTION;
   const prepared = await prepareNote(app, templatePaths.problem, directories.problemDirectories?.[0] ?? "Problems", safe, { title: safe, name: safe, question: input.question, project: projectTitle, projectPath, problem: safe, problemPath, status: input.status, stage: input.stage, researchRole: input.researchRole, date: localDate(), goal: "", content: "" }, builtIn, { type: "problem", project: "[[" + projectTitle + "]]", status: input.status, stage: input.stage, research_role: input.researchRole });
   const content = prepared.interactiveProblem ? fillProblemOverview(prepared.content, input.question) : prepared.content;
   const created = prepared.createdByTemplater ? app.vault.getFileByPath(problemPath) : await app.vault.create(problemPath, content);
@@ -7716,11 +7726,73 @@ async function linkExistingProblemToProject(app, projectPath, problemPath, optio
 
 // src/ui/modals/edit-problem-modal.ts
 var import_obsidian4 = require("obsidian");
+
+// src/ui/modals/editable-choice-field.ts
+function createEditableChoiceField(container, key, initial, choices) {
+  const { field, input } = createModalField(container, { key, control: "select" });
+  const select = input;
+  const values = [...new Set([...choices, initial].filter(Boolean))];
+  select.createEl("option", { value: "", text: "\u672A\u8BBE\u7F6E" });
+  values.forEach((value) => select.createEl("option", { value, text: value }));
+  let customValue = "__custom__";
+  while (values.includes(customValue)) customValue += "_";
+  select.createEl("option", { value: customValue, text: "\u81EA\u5B9A\u4E49\u2026" });
+  select.value = initial;
+  const customField = field.createDiv();
+  customField.hidden = true;
+  const label = "\u81EA\u5B9A\u4E49" + select.getAttribute("aria-label");
+  const customLabel = customField.createEl("label", { cls: "rw-form-label", text: label });
+  const custom = customField.createEl("input", { cls: "rw-modal-control", type: "text", attr: { "aria-label": label, id: select.id + "-custom" } });
+  customLabel.htmlFor = custom.id;
+  select.onchange = () => {
+    customField.hidden = select.value !== customValue;
+    if (!customField.hidden) custom.focus();
+  };
+  return {
+    controls: [select, custom],
+    getValue: () => (select.value === customValue ? custom.value : select.value).trim(),
+    focus: () => (select.value === customValue ? custom : select).focus()
+  };
+}
+
+// src/ui/property-model.ts
+var PROPERTY_LABELS = { status: "\u72B6\u6001", stage: "\u7814\u7A76\u9636\u6BB5", research_role: "\u8D44\u6E90\u89D2\u8272", tags: "\u6807\u7B7E", current_gate: "\u5F53\u524D\u95E8\u69DB", next_milestone: "\u4E0B\u4E00\u91CC\u7A0B\u7891" };
+var DEFAULT_CHOICES = {
+  status: ["inbox", "proposed", "active", "exploring", "in-progress", "blocked", "completed", "archived"],
+  stage: ["inbox", "analysis", "evaluation", "decision", "completed"],
+  research_role: ["mainline", "probe", "parked"]
+};
+function getPropertySuggestions(files, entity, field) {
+  const values = parseNotes(files).filter((note) => note.frontmatter.type === entity).flatMap((note) => stringLinks(note.frontmatter[field]));
+  return [.../* @__PURE__ */ new Set([...DEFAULT_CHOICES[field] ?? [], ...values])].sort((a, b) => a.localeCompare(b));
+}
+function saveInlineProperty(app, path, expectedHash, field, value) {
+  if (!Object.prototype.hasOwnProperty.call(PROPERTY_LABELS, field)) return Promise.reject(new Error("\u4E0D\u652F\u6301\u4FEE\u6539\u8BE5\u5B57\u6BB5\u3002"));
+  return writeFrontmatterWithExpectedHash(app, path, expectedHash, (fm) => {
+    if (field === "tags") {
+      if (!Array.isArray(value)) throw new Error("\u6807\u7B7E\u5FC5\u987B\u662F\u5217\u8868\u3002");
+      const tags = [...new Set(value.map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean))];
+      if (tags.some((tag) => /\s/.test(tag))) throw new Error("\u6807\u7B7E\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3002");
+      fm.tags = tags;
+      return;
+    }
+    if (typeof value !== "string") throw new Error("\u8BF7\u8F93\u5165\u6587\u672C\u503C\u3002");
+    const text = value.trim();
+    if (field === "current_gate" || field === "next_milestone") {
+      const other = field === "current_gate" ? fm.next_milestone : fm.current_gate;
+      if (!text && !(typeof other === "string" && other.trim())) throw new Error("\u5F53\u524D\u95E8\u69DB\u4E0E\u4E0B\u4E00\u91CC\u7A0B\u7891\u81F3\u5C11\u4FDD\u7559\u4E00\u9879\u3002");
+    } else if (!text) throw new Error(`${PROPERTY_LABELS[field]}\u4E0D\u80FD\u4E3A\u7A7A\u3002`);
+    fm[field] = text;
+  });
+}
+
+// src/ui/modals/edit-problem-modal.ts
 var EditProblemModal = class extends import_obsidian4.Modal {
-  constructor(app, initial, submit) {
+  constructor(app, initial, submit, choices = {}) {
     super(app);
     this.initial = initial;
     this.submit = submit;
+    this.choices = choices;
     __publicField(this, "saving", false);
   }
   close() {
@@ -7729,8 +7801,8 @@ var EditProblemModal = class extends import_obsidian4.Modal {
   onOpen() {
     this.contentEl.addClass("rw-modal-form");
     this.titleEl.setText("\u7F16\u8F91\u7814\u7A76\u95EE\u9898");
-    const status = createModalField(this.contentEl, { key: "problemStatus", control: "input", value: this.initial.status }).input;
-    const stage = createModalField(this.contentEl, { key: "problemStage", control: "input", value: this.initial.stage }).input;
+    const status = createEditableChoiceField(this.contentEl, "problemStatus", this.initial.status, this.choices.status ?? getPropertySuggestions([], "problem", "status"));
+    const stage = createEditableChoiceField(this.contentEl, "problemStage", this.initial.stage, this.choices.stage ?? getPropertySuggestions([], "problem", "stage"));
     const role = createModalField(this.contentEl, { key: "researchRole", control: "input", value: this.initial.researchRole }).input;
     const error = this.contentEl.createDiv({ cls: "rw-form-error" });
     error.setAttribute("role", "alert");
@@ -7738,7 +7810,7 @@ var EditProblemModal = class extends import_obsidian4.Modal {
     button.onclick = async () => {
       if (this.saving) return;
       error.setText("");
-      const result = { status: status.value.trim(), stage: stage.value.trim(), researchRole: role.value.trim() };
+      const result = { status: status.getValue(), stage: stage.getValue(), researchRole: role.value.trim() };
       for (const [key, control, label] of [["status", status, "\u95EE\u9898\u72B6\u6001"], ["stage", stage, "\u7814\u7A76\u9636\u6BB5"], ["researchRole", role, "\u8D44\u6E90\u89D2\u8272"]]) {
         if (result[key] !== this.initial[key].trim() && !result[key]) {
           error.setText(`${label}\u4E0D\u80FD\u4E3A\u7A7A\u3002`);
@@ -7747,7 +7819,7 @@ var EditProblemModal = class extends import_obsidian4.Modal {
         }
       }
       this.saving = true;
-      const controls = [status, stage, role, button];
+      const controls = [...status.controls, ...stage.controls, role, button];
       controls.forEach((control) => {
         control.disabled = true;
       });
@@ -8224,37 +8296,6 @@ function changeInboxState(app, path, expectedHash, status) {
   });
 }
 
-// src/ui/property-model.ts
-var PROPERTY_LABELS = { status: "\u72B6\u6001", stage: "\u7814\u7A76\u9636\u6BB5", research_role: "\u8D44\u6E90\u89D2\u8272", tags: "\u6807\u7B7E", current_gate: "\u5F53\u524D\u95E8\u69DB", next_milestone: "\u4E0B\u4E00\u91CC\u7A0B\u7891" };
-var DEFAULT_CHOICES = {
-  status: ["inbox", "proposed", "active", "exploring", "in-progress", "blocked", "completed", "archived"],
-  stage: ["inbox", "analysis", "evaluation", "decision", "completed"],
-  research_role: ["mainline", "probe", "parked"]
-};
-function getPropertySuggestions(files, entity, field) {
-  const values = parseNotes(files).filter((note) => note.frontmatter.type === entity).flatMap((note) => stringLinks(note.frontmatter[field]));
-  return [.../* @__PURE__ */ new Set([...DEFAULT_CHOICES[field] ?? [], ...values])].sort((a, b) => a.localeCompare(b));
-}
-function saveInlineProperty(app, path, expectedHash, field, value) {
-  if (!Object.prototype.hasOwnProperty.call(PROPERTY_LABELS, field)) return Promise.reject(new Error("\u4E0D\u652F\u6301\u4FEE\u6539\u8BE5\u5B57\u6BB5\u3002"));
-  return writeFrontmatterWithExpectedHash(app, path, expectedHash, (fm) => {
-    if (field === "tags") {
-      if (!Array.isArray(value)) throw new Error("\u6807\u7B7E\u5FC5\u987B\u662F\u5217\u8868\u3002");
-      const tags = [...new Set(value.map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean))];
-      if (tags.some((tag) => /\s/.test(tag))) throw new Error("\u6807\u7B7E\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3002");
-      fm.tags = tags;
-      return;
-    }
-    if (typeof value !== "string") throw new Error("\u8BF7\u8F93\u5165\u6587\u672C\u503C\u3002");
-    const text = value.trim();
-    if (field === "current_gate" || field === "next_milestone") {
-      const other = field === "current_gate" ? fm.next_milestone : fm.current_gate;
-      if (!text && !(typeof other === "string" && other.trim())) throw new Error("\u5F53\u524D\u95E8\u69DB\u4E0E\u4E0B\u4E00\u91CC\u7A0B\u7891\u81F3\u5C11\u4FDD\u7559\u4E00\u9879\u3002");
-    } else if (!text) throw new Error(`${PROPERTY_LABELS[field]}\u4E0D\u80FD\u4E3A\u7A7A\u3002`);
-    fm[field] = text;
-  });
-}
-
 // src/ui/components/property-editor.ts
 var activeEditors = /* @__PURE__ */ new WeakMap();
 function openPropertyEditor(anchor, options) {
@@ -8289,6 +8330,7 @@ function openPropertyEditor(anchor, options) {
   let saving = false;
   let closed = false;
   let highlighted = -1;
+  let filtering = false;
   const close = () => {
     if (closed || saving) return;
     closed = true;
@@ -8343,7 +8385,7 @@ function openPropertyEditor(anchor, options) {
       };
     }
     if (options.mode !== "text") {
-      const query = input.value.trim().toLocaleLowerCase();
+      const query = filtering ? input.value.trim().toLocaleLowerCase() : "";
       const choices = [.../* @__PURE__ */ new Set([...typeof options.value === "string" && options.value ? [options.value] : [], ...options.choices])];
       for (const choice of choices.filter((item) => item.toLocaleLowerCase().includes(query) && (options.mode !== "tags" || !tags.includes(item))).slice(0, 30)) {
         const button = list.createEl("button", { cls: "rw-property-option", text: choice, attr: { role: "option", "aria-selected": "false" } });
@@ -8396,7 +8438,10 @@ function openPropertyEditor(anchor, options) {
     if (options.mode === "tags" && input.value.trim()) addTag(input.value);
     void commit(options.mode === "tags" ? tags : input.value);
   };
-  input.oninput = render;
+  input.oninput = () => {
+    filtering = true;
+    render();
+  };
   root.onclick = (event) => event.stopPropagation();
   doc.addEventListener("pointerdown", outside, true);
   doc.addEventListener("keydown", keydown);
@@ -8743,6 +8788,64 @@ function attachColumnLayout(root, initial, commit) {
   };
 }
 
+// src/ui/workbench-navigation.ts
+var clone = (location) => JSON.parse(JSON.stringify(location));
+var route = (location) => JSON.stringify([location.state.projectPath, location.state.panel, location.state.inboxAssociation]);
+var WorkbenchNavigation = class {
+  constructor() {
+    __publicField(this, "past", []);
+    __publicField(this, "future", []);
+  }
+  get canGoBack() {
+    return this.past.length > 0;
+  }
+  get canGoForward() {
+    return this.future.length > 0;
+  }
+  back() {
+    const value = this.past.at(-1);
+    return value ? clone(value) : void 0;
+  }
+  forward() {
+    const value = this.future.at(-1);
+    return value ? clone(value) : void 0;
+  }
+  visit(current, next) {
+    if (route(current) === route(next)) return false;
+    if (this.past.length && route(this.past.at(-1)) === route(next)) {
+      this.past.pop();
+      this.future.push(clone(current));
+    } else if (this.future.length && route(this.future.at(-1)) === route(next)) {
+      this.future.pop();
+      this.past.push(clone(current));
+    } else {
+      this.past.push(clone(current));
+      this.future.length = 0;
+    }
+    if (this.past.length > 50) this.past.shift();
+    if (this.future.length > 50) this.future.shift();
+    return true;
+  }
+};
+function restoreWorkbenchLocation(value, fallback) {
+  const next = clone(fallback);
+  if (!value || typeof value !== "object") return next;
+  const saved = value;
+  for (const key of ["projectPath", "query"]) if (typeof saved[key] === "string") next.state[key] = saved[key];
+  for (const key of ["fullText", "includeArchived"]) if (typeof saved[key] === "boolean") next.state[key] = saved[key];
+  for (const key of ["expandedNextSteps", "status", "stage", "researchRole", "sources"]) if (Array.isArray(saved[key])) next.state[key] = saved[key].filter((item) => typeof item === "string");
+  if (["workspace", "goals", "records", "inbox", "project-note"].includes(String(saved.panel))) next.state.panel = saved.panel;
+  if (saved.problemFilter === "all" || saved.problemFilter === "focus") next.state.problemFilter = saved.problemFilter;
+  if (["comfortable", "standard", "compact"].includes(String(saved.density))) next.state.density = saved.density;
+  if (["pending", "processed", "all"].includes(String(saved.inboxView))) next.state.inboxView = saved.inboxView;
+  if (["paper", "idea", "note", "all"].includes(String(saved.inboxKind))) next.state.inboxKind = saved.inboxKind;
+  const association = saved.inboxAssociation;
+  if (association === null) next.state.inboxAssociation = null;
+  else if (association && ["project", "problem"].includes(String(association.kind)) && typeof association.path === "string") next.state.inboxAssociation = { kind: association.kind, path: association.path };
+  if (typeof saved.scrollTop === "number" && Number.isFinite(saved.scrollTop)) next.scrollTop = Math.max(0, saved.scrollTop);
+  return next;
+}
+
 // src/ui/workbench-view.ts
 var VIEW_TYPE_RESEARCH_WORKBENCH = "research-workbench";
 var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
@@ -8774,6 +8877,8 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     __publicField(this, "renderPending", false);
     __publicField(this, "eventDisposers", []);
     __publicField(this, "workbenchLeaf");
+    __publicField(this, "navigation", true);
+    __publicField(this, "pageHistory", new WorkbenchNavigation());
     __publicField(this, "projectPath", "");
     __publicField(this, "state", { ...DEFAULT_WORKBENCH_STATE, projectPath: this.projectPath });
     this.workbenchLeaf = leaf;
@@ -8791,6 +8896,41 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
   }
   getIcon() {
     return "layout-dashboard";
+  }
+  getState() {
+    return { ...this.location().state, scrollTop: this.contentEl.scrollTop };
+  }
+  async setState(value, result) {
+    const current = this.location();
+    const next = restoreWorkbenchLocation(value, current);
+    if (JSON.stringify(current) === JSON.stringify(next)) {
+      result.history = false;
+      await super.setState(value, result);
+      return;
+    }
+    result.history = this.pageHistory.visit(current, next);
+    const rebuild = next.state.projectPath !== this.projectPath || next.state.includeArchived !== this.state.includeArchived;
+    this.closePropertyEditor?.();
+    if (this.queryRenderTimer !== void 0) clearTimeout(this.queryRenderTimer);
+    this.queryRenderTimer = void 0;
+    this.state = next.state;
+    this.projectPath = next.state.projectPath;
+    if (rebuild) this.rebuildCachedSnapshot();
+    this.renderCurrent();
+    this.contentEl.scrollTop = next.scrollTop;
+    await super.setState(value, result);
+  }
+  location() {
+    return { state: JSON.parse(JSON.stringify(this.state)), scrollTop: this.contentEl.scrollTop };
+  }
+  navigate(patch) {
+    this.navigateTo({ state: { ...this.state, ...patch }, scrollTop: 0 });
+  }
+  navigateTo(location) {
+    if (!location) return;
+    const state = { ...location.state, scrollTop: location.scrollTop };
+    const task = typeof this.workbenchLeaf.setViewState === "function" ? this.workbenchLeaf.setViewState({ type: VIEW_TYPE_RESEARCH_WORKBENCH, state }) : this.setState(state, { history: false });
+    void task.catch((error) => new import_obsidian10.Notice("\u65E0\u6CD5\u5207\u6362\u5DE5\u4F5C\u53F0\u9875\u9762\uFF1A" + String(error)));
   }
   async onOpen() {
     if (this.opened) return;
@@ -8980,13 +9120,10 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
   }
   actions() {
     return {
-      selectProject: (path) => {
-        if (path !== this.projectPath) this.state.expandedNextSteps = [];
-        this.projectPath = path;
-        this.state.projectPath = path;
-        this.rebuildCachedSnapshot();
-        this.renderCurrent();
-      },
+      goHome: () => this.navigate({ panel: "workspace", query: "", inboxAssociation: null }),
+      goBack: () => this.navigateTo(this.pageHistory.back()),
+      goForward: () => this.navigateTo(this.pageHistory.forward()),
+      selectProject: (path) => this.navigate({ projectPath: path, panel: "workspace", query: "", inboxAssociation: null, expandedNextSteps: path === this.projectPath ? this.state.expandedNextSteps : [] }),
       setNextStepsExpanded: (path, expanded) => {
         this.state.expandedNextSteps = expanded ? [.../* @__PURE__ */ new Set([...this.state.expandedNextSteps, path])] : this.state.expandedNextSteps.filter((value) => value !== path);
       },
@@ -8998,8 +9135,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
           void this.openGlobalInbox();
           return;
         }
-        this.state.panel = panel;
-        this.renderCurrent();
+        this.navigate({ panel });
       },
       setProblemFilter: (filter) => {
         this.state.problemFilter = filter;
@@ -9030,10 +9166,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
         this.state.fullText = value;
         this.renderCurrent();
       },
-      openProjectNote: () => {
-        this.state.panel = "project-note";
-        this.renderCurrent();
-      },
+      openProjectNote: () => this.navigate({ panel: "project-note" }),
       openProblem: (problem) => void this.openFile(problem.path),
       createProject: () => void this.openProjectWizard(),
       createProblem: () => void this.createProblem(),
@@ -9044,15 +9177,9 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
       associateProblem: () => void this.associateProblem(),
       recordIdea: (context) => void this.openCapture("new", this.captureContext(context)),
       addExistingNote: (context) => void this.openCapture("reference", this.captureContext(context)),
-      openGoals: () => {
-        this.state.panel = "goals";
-        this.renderCurrent();
-      },
+      openGoals: () => this.navigate({ panel: "goals" }),
       editGoals: () => void this.editGoals(),
-      openRecords: () => {
-        this.state.panel = "records";
-        this.renderCurrent();
-      },
+      openRecords: () => this.navigate({ panel: "records" }),
       openPendingInbox: () => void this.openGlobalInbox(),
       openInbox: () => this.viewMaterial("project", this.projectPath),
       archive: (path) => void this.archive(path),
@@ -9073,17 +9200,11 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
         this.state.inboxKind = kind;
         this.renderCurrent();
       },
-      clearInboxAssociation: () => {
-        this.state.inboxAssociation = null;
-        this.renderCurrent();
-      }
+      clearInboxAssociation: () => this.navigate({ inboxAssociation: null })
     };
   }
   viewMaterial(kind, path) {
-    this.state.panel = "inbox";
-    this.state.inboxAssociation = path ? { kind, path } : null;
-    this.state.inboxView = "all";
-    this.renderCurrent();
+    this.navigate({ panel: "inbox", inboxAssociation: path ? { kind, path } : null, inboxView: "all", query: "" });
   }
   renderCurrent() {
     if (this.cachedFiles && !this.disposed) this.render();
@@ -9104,7 +9225,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
       this.columnController = void 0;
       this.columnRoot = void 0;
     }
-    const root = renderWorkbench(this.contentEl, { state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0 }, this.actions());
+    const root = renderWorkbench(this.contentEl, { state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0, navigation: { canGoBack: this.pageHistory.canGoBack, canGoForward: this.pageHistory.canGoForward } }, this.actions());
     if (root !== this.columnRoot) {
       this.columnRoot = root;
       this.columnController = attachColumnLayout(root, this.columnPreferences, (value) => {
@@ -9257,7 +9378,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
         if (!Object.keys(patch).length) return;
         await writeFrontmatterWithExpectedHash(this.app, path, expectedHash, (frontmatter) => Object.assign(frontmatter, patch));
         await this.refreshAffected(path);
-      }).open();
+      }, { status: getPropertySuggestions(this.cachedFiles ?? [], "problem", "status"), stage: getPropertySuggestions(this.cachedFiles ?? [], "problem", "stage") }).open();
     } catch (error) {
       new import_obsidian10.Notice(String(error));
     }
@@ -9350,12 +9471,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     }).open();
   }
   async openGlobalInbox() {
-    this.state.panel = "inbox";
-    this.state.inboxAssociation = null;
-    this.state.inboxView = "pending";
-    this.state.inboxKind = "all";
-    this.state.query = "";
-    this.renderCurrent();
+    this.navigate({ panel: "inbox", inboxAssociation: null, inboxView: "pending", inboxKind: "all", query: "" });
   }
   async captureExistingNote() {
     await this.openCapture("reference", {});
