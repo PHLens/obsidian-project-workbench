@@ -1,8 +1,10 @@
 import type { InboxAssociation, InboxView, InputKind } from './inbox';
-export type WorkbenchPanel = 'workspace' | 'goals' | 'records' | 'inbox' | 'project-note';
+export type WorkbenchPanel = 'workspace' | 'goals' | 'records' | 'inbox' | 'project-note' | 'history';
+export interface ResearchHistoryState { selectedKey?: string; page?: number; zoom?: number; mode?: 'graph' | 'list'; problemPath?: string; }
 export type WorkbenchDensity = 'comfortable' | 'standard' | 'compact';
 
 export interface WorkbenchViewState {
+  history?: ResearchHistoryState;
   projectPath: string;
   panel: WorkbenchPanel;
   query: string;

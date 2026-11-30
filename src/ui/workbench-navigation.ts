@@ -29,7 +29,15 @@ export function restoreWorkbenchLocation(value: unknown, fallback: WorkbenchLoca
   for (const key of ['projectPath', 'query'] as const) if (typeof saved[key] === 'string') next.state[key] = saved[key];
   for (const key of ['fullText', 'includeArchived'] as const) if (typeof saved[key] === 'boolean') next.state[key] = saved[key];
   for (const key of ['expandedNextSteps', 'status', 'stage', 'researchRole', 'sources'] as const) if (Array.isArray(saved[key])) next.state[key] = saved[key].filter((item): item is string => typeof item === 'string');
-  if (['workspace', 'goals', 'records', 'inbox', 'project-note'].includes(String(saved.panel))) next.state.panel = saved.panel as WorkbenchViewState['panel'];
+  if (['workspace', 'goals', 'records', 'inbox', 'project-note', 'history'].includes(String(saved.panel))) next.state.panel = saved.panel as WorkbenchViewState['panel'];
+  if (saved.history && typeof saved.history === 'object') {
+    const value = saved.history as Record<string, unknown>; const history: NonNullable<WorkbenchViewState['history']> = {};
+    for (const key of ['selectedKey', 'problemPath'] as const) if (typeof value[key] === 'string') history[key] = value[key];
+    if (typeof value.page === 'number' && Number.isFinite(value.page)) history.page = Math.max(0, Math.floor(value.page));
+    if (typeof value.zoom === 'number' && Number.isFinite(value.zoom)) history.zoom = Math.max(0.8, Math.min(1.5, value.zoom));
+    if (value.mode === 'graph' || value.mode === 'list') history.mode = value.mode;
+    next.state.history = history;
+  }
   if (saved.problemFilter === 'all' || saved.problemFilter === 'focus') next.state.problemFilter = saved.problemFilter;
   if (['comfortable', 'standard', 'compact'].includes(String(saved.density))) next.state.density = saved.density as WorkbenchViewState['density'];
   if (['pending', 'processed', 'all'].includes(String(saved.inboxView))) next.state.inboxView = saved.inboxView as WorkbenchViewState['inboxView'];

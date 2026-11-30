@@ -29,8 +29,16 @@ import { CAPTURE_KINDS, captureDestinations, effectiveInputDirectories, normaliz
 import { WorkbenchNavigation, restoreWorkbenchLocation, type WorkbenchLocation } from './workbench-navigation';
 import type { ProgressCaptureOptions } from './progress-controller';
 import type { ProgressSaveResult } from './progress-writes';
-import { parseProgressEntries } from '../model/progress-markdown';
+import { findProgressEntry, parseProgressEntries } from '../model/progress-markdown';
 import { setProjectProblemFocus } from './project-focus-writes';
+
+import { DEFAULT_SETTINGS, type ResearchWorkbenchSettings } from './settings-model';
+import { ResearchAnchorModal } from './modals/research-anchor-modal';
+import { ValidationPlanModal } from './modals/validation-plan-modal';
+import { ResearchReasoningModal } from './modals/research-reasoning-modal';
+import { readValidationPlan } from '../model/validation-plan';
+import { writeResearchAnchor, writeProblemPlan, writeRecordReasoning } from './research-writes';
+import { ResearchContextStore, researchContextFromFiles } from './research-context-store';
 
 interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; progressHeading?: string; progressTemplatePath?: string; recordResearch?: (options: ProgressCaptureOptions) => Promise<ProgressSaveResult | null>; save?: (value: ColumnPreferences) => void | Promise<void>; }
 type WorkbenchScopeSettings = Partial<WorkbenchDataScope> & { captureDirectories?: Partial<CaptureDirectories> };
@@ -44,6 +52,8 @@ export class ResearchWorkbenchView extends ItemView {
   private templatePaths: TemplatePaths;
   private progressHeading = 'Research';
   private progressTemplatePath = '';
+  private panelCleanup?: () => void;
+  private researchContext?: ResearchContextStore;
   private columnController?: ColumnLayoutController;
   private columnRoot?: HTMLElement;
   private snapshot: ProjectSnapshot | null = null;
@@ -138,6 +148,7 @@ export class ResearchWorkbenchView extends ItemView {
     this.disposed = true; this.lifecycleVersion++; this.refreshTask = null; this.refreshPending = false;
     this.opened = false;
     this.eventDisposers.splice(0).forEach((dispose) => dispose());
+    this.panelCleanup?.(); this.panelCleanup = undefined; this.researchContext?.dispose(); this.researchContext = undefined;
     this.columnController?.dispose(); this.columnController = undefined; this.columnRoot = undefined;
     this.refreshScheduler?.dispose(); this.closePropertyEditor?.();
     if (this.queryRenderTimer !== undefined) clearTimeout(this.queryRenderTimer);
@@ -235,9 +246,17 @@ export class ResearchWorkbenchView extends ItemView {
   }
   private actions(): WorkbenchActions {
     return {
+      editResearchAnchor: () => void this.editResearchAnchor().catch(error => new Notice(String(error))),
+      editValidationPlan: path => void this.editValidationPlan(path).catch(error => new Notice(String(error))),
+      supplementRecord: record => void this.supplementRecord(record).catch(error => new Notice(String(error))),
+      continueRecord: record => {
+        if (!record.entryId || !record.blockId || !this.columnStorage.recordResearch) return;
+        void this.columnStorage.recordResearch({ projectPath: this.projectPath, problemPath: record.problemPaths?.length === 1 ? record.problemPaths[0] : undefined, initialReasoning: { parents: [{ path: record.path, entryId: record.entryId, blockId: record.blockId, title: record.title }] } }).catch(error => new Notice(String(error)));
+      },
+      setHistoryState: history => { this.state.history = history; },
       goHome: () => this.navigate({ panel: 'workspace', query: '', inboxAssociation: null }),
       goBack: () => this.navigateTo(this.pageHistory.back()), goForward: () => this.navigateTo(this.pageHistory.forward()),
-      selectProject: (path) => this.navigate({ projectPath: path, panel: 'workspace', query: '', inboxAssociation: null, expandedNextSteps: path === this.projectPath ? this.state.expandedNextSteps : [] }),
+      selectProject: (path) => this.navigate({ projectPath: path, panel: 'workspace', query: '', inboxAssociation: null, expandedNextSteps: path === this.projectPath ? this.state.expandedNextSteps : [], history: path === this.projectPath ? this.state.history : {} }),
       setNextStepsExpanded: (path, expanded) => { this.state.expandedNextSteps = expanded ? [...new Set([...this.state.expandedNextSteps, path])] : this.state.expandedNextSteps.filter(value => value !== path); },
       openNextSteps: problem => { void this.openNextSteps(problem.path).catch(error => new Notice(String(error))); },
       selectPanel: (panel) => { if (panel === 'inbox') { void this.openGlobalInbox(); return; } this.navigate({ panel }); },
@@ -280,8 +299,8 @@ export class ResearchWorkbenchView extends ItemView {
     if (association?.kind === 'project' && this.cachedFiles && this.cachedProjects.some((project) => project.path === association.path)) inboxProblemPaths = buildProjectSnapshot(this.cachedFiles, association.path, { includeArchived: true, ...this.dataScope }).problems.map((problem) => problem.path);
     const active = this.contentEl.ownerDocument.activeElement;
     const composing = active && this.contentEl.contains(active) && active.matches('input.rw-search[data-composing="true"]');
-    if (!composing) { this.columnController?.dispose(); this.columnController = undefined; this.columnRoot = undefined; }
-    const root = renderWorkbench(this.contentEl, { state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0, navigation: { canGoBack: this.pageHistory.canGoBack, canGoForward: this.pageHistory.canGoForward } }, this.actions());
+    if (!composing) { this.panelCleanup?.(); this.panelCleanup = undefined; this.columnController?.dispose(); this.columnController = undefined; this.columnRoot = undefined; }
+    const root = renderWorkbench(this.contentEl, { registerPanelCleanup: dispose => { this.panelCleanup = dispose; }, state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0, navigation: { canGoBack: this.pageHistory.canGoBack, canGoForward: this.pageHistory.canGoForward } }, this.actions());
     if (root !== this.columnRoot) {
       this.columnRoot = root;
       this.columnController = attachColumnLayout(root, this.columnPreferences, value => {
@@ -331,17 +350,47 @@ export class ResearchWorkbenchView extends ItemView {
     const file = this.app.vault.getFileByPath(record.path); if (!file) throw new Error('记录原文已不存在。');
     const raw = await this.app.vault.read(file);
     const entries = parseProgressEntries({ path: file.path, content: raw }, this.progressHeading);
-    let matches = record.entryId ? entries.filter(entry => entry.id === record.entryId) : entries.filter(entry => entry.heading === (record.heading ?? ''));
-    if (!record.entryId) {
-      const group = matches.filter(entry => (entry.group ?? '') === (record.recordGroup ?? ''));
-      if (group.length) matches = group;
-      const unchanged = typeof record.body === 'string' ? matches.filter(entry => entry.body === record.body) : [];
-      if (unchanged.length) matches = unchanged;
-    }
-    if (matches.length > 1) throw new Error('存在重名记录，无法确定原文位置；请打开日记查看。');
-    const entry = matches[0];
+    const entry = findProgressEntry(entries, { id: record.entryId, heading: record.heading, group: record.recordGroup, body: record.body, line: record.line });
     if (!entry) throw new Error('记录已移动或删除，请刷新后重试。');
     await this.app.workspace.getLeaf('tab').openFile(file, { eState: { line: entry.line } });
+  }
+  private researchSettings(): ResearchWorkbenchSettings { return { ...DEFAULT_SETTINGS, ...this.dataScope, templatePaths: this.templatePaths, captureDirectories: this.captureDirectories, progressHeading: this.progressHeading }; }
+  getResearchRecords(projectPath?: string, problemPath?: string): ChangeSummary[] | undefined {
+    if (!this.cachedFiles || this.dirtyPaths.size || this.refreshTask || this.disposed) return undefined;
+    if (projectPath === this.projectPath && this.snapshot) return this.snapshot.records;
+    return researchContextFromFiles(this.cachedFiles, this.researchSettings(), projectPath, problemPath).records;
+  }
+  private contextStore(): ResearchContextStore { return this.researchContext ??= new ResearchContextStore(this.app, () => this.researchSettings(), path => this.isTemplatePath(path)); }
+  private async refreshResearch(path: string): Promise<void> {
+    this.researchContext?.invalidate(path);
+    try { await this.refreshAffected(path); } catch { new Notice('已保存；工作台刷新失败，请重新打开查看。'); }
+  }
+  private async editResearchAnchor(): Promise<void> {
+    const path = this.projectPath, file = this.app.vault.getFileByPath(path); if (!file) throw new Error('项目原文已不存在。');
+    const raw = await this.app.vault.read(file), fields = parseNote({ path, content: raw }).frontmatter;
+    if (this.disposed) return;
+    new ResearchAnchorModal(this.app, { research_question: typeof fields.research_question === 'string' ? fields.research_question : '', paper_claim: typeof fields.paper_claim === 'string' ? fields.paper_claim : '' }, async patch => {
+      await writeResearchAnchor(this.app, path, sha256(raw), patch, this.researchSettings()); await this.refreshResearch(path);
+    }).open();
+  }
+  private async editValidationPlan(path: string): Promise<void> {
+    const file = this.app.vault.getFileByPath(path); if (!file) throw new Error('问题原文已不存在。');
+    const raw = await this.app.vault.read(file); if (this.disposed) return;
+    new ValidationPlanModal(this.app, readValidationPlan(raw), async plan => {
+      await writeProblemPlan(this.app, path, sha256(raw), plan, this.researchSettings()); await this.refreshResearch(path);
+    }).open();
+  }
+  private async supplementRecord(record: ChangeSummary): Promise<void> {
+    const file = this.app.vault.getFileByPath(record.path); if (!file) throw new Error('记录原文已不存在。');
+    const raw = await this.app.vault.read(file);
+    const entry = findProgressEntry(parseProgressEntries({ path: record.path, content: raw }, this.progressHeading), { id: record.entryId, heading: record.heading, group: record.recordGroup, body: record.body }, true);
+    if (!entry) throw new Error('记录已变化，请刷新后重试。'); if (this.disposed) return;
+    const current = { ...record, body: entry.body, reasoning: entry.reasoning, date: entry.date, time: entry.time };
+    new ResearchReasoningModal(this.app, current, async () => (await this.contextStore().load(this.projectPath)).records.filter(value => !(value.path === record.path && value.entryId === entry.id)), async reasoning => {
+      const result = await writeRecordReasoning(this.app, entry, reasoning, this.researchSettings(), async () => (await this.contextStore().load()).records, new Date().toISOString());
+      if (this.state.history) this.state.history.selectedKey = result.path + '#' + result.entry.blockId;
+      await this.refreshResearch(result.path);
+    }).open();
   }
   private async openNextSteps(path: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path);

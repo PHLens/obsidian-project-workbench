@@ -57,3 +57,20 @@ describe('native Workbench research entry points', () => {
     expect(view.contentEl.querySelector('.rw-project-title-line h1')?.textContent).toBe('P'); view.onunload(); test.plugin.onunload();
   });
 });
+
+it('supplements legacy reasoning explicitly and continues through the shared native capture', async () => {
+  const test = await start({ 'Journal/2026-11-29.md': '## Research\n\n### 10:00 · Existing\n\nOriginal observation [[Projects/P.md]].\n' });
+  const view = test.runtime.views.get(VIEW_TYPE_RESEARCH_WORKBENCH)!({ app: test.app } as unknown as WorkspaceLeaf); test.leaves.push({ view }); await view.onOpen();
+  view.contentEl.querySelector<HTMLButtonElement>('.rw-sidebar [data-panel=history]')!.click(); test.read.mockClear();
+  const click = (text: string) => Array.from(view.contentEl.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === text)!.click();
+  const originalKey = view.contentEl.querySelector<HTMLButtonElement>('[data-record-key]')!; originalKey.click(); expect(test.read).not.toHaveBeenCalled();
+  expect(Array.from(view.contentEl.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === '从这里继续')?.disabled).toBe(true);
+  click('补充推理'); await flushUi(); const why = document.querySelector<HTMLTextAreaElement>('.modal-content [name=why]')!; why.value = 'Explain the observation';
+  document.querySelector<HTMLButtonElement>('.modal-content [data-action=save]')!.click(); await flushUi(); await flushUi();
+  expect(document.querySelector('.modal-content')).toBeNull(); const entries = parseProgressEntries({ path: 'Journal/2026-11-29.md', content: test.contents.get('Journal/2026-11-29.md')! });
+  expect(entries[0].body).toBe('Original observation [[Projects/P.md]].'); expect(entries[0].reasoning?.why).toBe('Explain the observation');
+  click('从这里继续'); await flushUi(); expect(document.querySelector('.rw-progress-modal')).not.toBeNull(); body().value = 'Next observation'; save(); await flushUi(); await flushUi();
+  const daily = [...test.contents.keys()].find(path => path.startsWith('Journal/') && path !== 'Journal/2026-11-29.md')!;
+  expect(parseProgressEntries({ path: daily, content: test.contents.get(daily)! })[0].reasoning?.parents?.[0].entryId).toBe(entries[0].id);
+  view.onunload(); test.plugin.onunload();
+});

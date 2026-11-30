@@ -18,7 +18,9 @@ import { renderGoalsPanel } from '../panels/goals-panel';
 import { renderRecordsPanel } from '../panels/records-panel';
 import { renderProjectNotePanel } from '../panels/project-note-panel';
 
-export interface WorkbenchActions {
+import { renderResearchHistoryPanel, type ResearchHistoryActions } from '../panels/research-history-panel';
+
+export interface WorkbenchActions extends ResearchHistoryActions {
   goHome: () => void;
   goBack: () => void;
   goForward: () => void;
@@ -63,6 +65,7 @@ export interface WorkbenchActions {
   clearInboxAssociation: () => void;
 }
 export interface WorkbenchRenderContext {
+  registerPanelCleanup?: (dispose: () => void) => void;
   state: WorkbenchViewState;
   projects: ProjectSummary[];
   snapshot: ProjectSnapshot | null;
@@ -75,7 +78,7 @@ export interface WorkbenchRenderContext {
 }
 export interface WorkbenchLayoutState { regions: string[]; navigation: string[]; actions: string[]; problemRows: Array<{ title: string; status?: string; focus: boolean; source: string }>; emptyProblemState: boolean; }
 export function getWorkbenchLayoutState(context: WorkbenchRenderContext): WorkbenchLayoutState {
-  return { regions: ['topbar', 'project-sidebar', 'main-workspace', 'focus-panel', 'recent-timeline', 'pending-inbox'], navigation: ['项目工作台', '阶段目标', '进展记录', '收件箱', '项目笔记'], actions: ['新建项目', '记录想法', '新建问题', '从已有问题关联'],
+  return { regions: ['topbar', 'project-sidebar', 'main-workspace', 'focus-panel', 'recent-timeline', 'pending-inbox'], navigation: ['项目工作台', '阶段目标', '进展记录', '研究历程', '收件箱', '项目笔记'], actions: ['新建项目', '记录想法', '新建问题', '从已有问题关联'],
     problemRows: getProblemDisplayOrder(context.snapshot?.problems ?? [], context.state.problemFilter).map((problem) => ({ title: problem.title, status: problem.status, focus: problem.focus, source: problem.source.kind })), emptyProblemState: !context.snapshot?.problems.length };
 }
 export function renderWorkbench(container: HTMLElement, context: WorkbenchRenderContext, actions: WorkbenchActions): HTMLElement {
@@ -121,6 +124,7 @@ function renderWorkbenchContents(container: HTMLElement, context: WorkbenchRende
   if (context.state.panel === 'goals') {
     renderGoalsPanel(main, snapshot, actions.editGoals, (field, anchor) => actions.editProperty(snapshot.project.path, 'project', field, anchor)); return root;
   }
+  if (context.state.panel === 'history') { context.state.history ??= {}; const dispose = renderResearchHistoryPanel(main, snapshot, context.state.history, actions); context.registerPanelCleanup?.(dispose); return root; }
   if (context.state.panel === 'records') { renderRecordsPanel(main, snapshot, actions.openRecord, () => actions.recordProgress()); return root; }
   if (context.state.panel === 'project-note') { renderProjectNotePanel(main, snapshot, () => actions.openTask(snapshot.project.path)); return root; }
   const header = main.createDiv({ cls: 'rw-project-header' }); header.createDiv({ cls: 'rw-project-kicker', text: '研究项目' });

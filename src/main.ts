@@ -32,6 +32,9 @@ export default class ResearchWorkbenchPlugin extends Plugin {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) await leaf.view.refreshProgressRecord(result.path);
     }, undefined, path => {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) leaf.view.setProgressTemplatePath(path);
+    }, (project, problem) => {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) { const records = leaf.view.getResearchRecords(project, problem); if (records) return records; }
+      return undefined;
     });
   }
   recordResearch(options: ProgressCaptureOptions = {}) {

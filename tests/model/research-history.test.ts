@@ -33,3 +33,10 @@ describe('explicit research history graph', () => {
     expect(model.edges).toHaveLength(84);
   });
 });
+
+it('excludes inconsistent native IDs from parent selection and relationship validation', () => {
+  const inconsistent = { ...record('round-1'), entryId: 'wrong-id' };
+  const model = buildResearchHistory([inconsistent]);
+  expect(model.nodes[0].eligibleParent).toBe(false); expect(model.issues[0].message).toContain('不一致');
+  expect(() => validateResearchParents(undefined, [{ path: inconsistent.path, entryId: 'wrong-id', blockId: inconsistent.blockId! }], [inconsistent])).toThrow();
+});

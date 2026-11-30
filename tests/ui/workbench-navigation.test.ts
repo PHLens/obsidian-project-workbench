@@ -73,3 +73,20 @@ describe('workbench page navigation', () => {
     expect(document.querySelector('.rw-empty-state')?.textContent).toContain('尚未选择项目'); expect(test.modify).not.toHaveBeenCalled();
   });
 });
+
+it('opens research history, restores its view state and offers a protected validation plan editor', async () => {
+  const test = await start(); test.read.mockClear(); button('研究历程').click(); await flushUi();
+  expect(document.querySelector('.rw-history-panel')).not.toBeNull();
+  await test.view.setState({ ...test.view.getState(), history: { mode: 'list', zoom: 1.2, problemPath: 'Problems/Q.md' } }, { history: false });
+  button('编辑验证计划').click(); await flushUi();
+  const claim = document.querySelector<HTMLTextAreaElement>('.modal-content [name=claim]')!; claim.value = 'A proposed mechanism';
+  document.querySelector<HTMLButtonElement>('.modal-content [data-action=save]')!.click(); await flushUi(); await flushUi();
+  expect(test.contents.get('Problems/Q.md')).toContain('A proposed mechanism');
+  button('返回项目主页').click(); button('返回上一页').click(); await flushUi();
+  expect(test.view.getState().history).toMatchObject({ mode: 'list', zoom: 1.2, problemPath: 'Problems/Q.md' });
+});
+it('opens a problem validation plan directly from its workspace card', async () => {
+  await start(); button('验证计划', document.querySelector('.rw-problem-card')!).click(); await flushUi();
+  expect(document.querySelector<HTMLTextAreaElement>('.modal-content [name=claim]')).not.toBeNull();
+  button('取消', document.querySelector('.modal-content')!).click();
+});

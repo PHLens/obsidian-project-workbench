@@ -10,7 +10,7 @@ describe('workbench render state', () => {
   it('exposes the editorial three-column shell and five navigation items', () => {
     const state = getWorkbenchLayoutState(context(snapshot()));
     expect(state.regions).toEqual(['topbar', 'project-sidebar', 'main-workspace', 'focus-panel', 'recent-timeline', 'pending-inbox']);
-    expect(state.navigation).toEqual(['项目工作台', '阶段目标', '进展记录', '收件箱', '项目笔记']);
+    expect(state.navigation).toEqual(['项目工作台', '阶段目标', '进展记录', '研究历程', '收件箱', '项目笔记']);
   });
   it('exposes explicit empty state actions without inferred problems', () => {
     const state = getWorkbenchLayoutState(context(snapshot()));

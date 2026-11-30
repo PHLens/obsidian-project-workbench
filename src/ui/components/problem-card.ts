@@ -63,6 +63,7 @@ export function renderProblemCard(container: HTMLElement, problem: ProblemSummar
   const material = footer.createDiv({ cls: 'rw-problem-material-actions' });
   const focus = material.createEl('button', { cls: 'rw-link-button rw-focus-toggle' + (problem.focus ? ' is-active' : ''), text: problem.focus ? '★ 取消焦点' : '☆ 设为焦点', type: 'button', attr: { 'aria-label': problem.focus ? '取消焦点' : '设为焦点', 'aria-pressed': String(problem.focus), title: `每个项目最多 ${MAX_PROJECT_FOCUS} 个焦点问题` } });
   focus.dataset.action = 'toggle-focus'; focus.onclick = () => actions.toggleFocus(problem);
+  const plan = material.createEl('button', { cls: 'rw-link-button', text: '验证计划', type: 'button' }); plan.onclick = () => actions.editValidationPlan?.(problem.path);
   const record = material.createEl('button', { cls: 'rw-link-button', text: '记录进展', type: 'button' }); record.dataset.action = 'record-progress'; record.onclick = () => actions.recordProgress({ problemPath: problem.path });
   const add = material.createEl('button', { cls: 'rw-link-button', text: '＋ 添加资料', type: 'button' }); add.dataset.action = 'add-material'; add.onclick = () => actions.recordIdea({ problemPath: problem.path });
   const show = material.createEl('button', { cls: 'rw-link-button', text: '查看资料', type: 'button' }); show.onclick = () => actions.viewMaterial('problem', problem.path);

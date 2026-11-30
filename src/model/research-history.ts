@@ -24,7 +24,9 @@ export function buildResearchHistory(input: ProjectSnapshot | ChangeSummary[]): 
     const actual = duplicate ? key + '@' + index : key;
     if (duplicate) issues.push({ key: actual, message: '记录标识重复，请检查原文。' });
     if (record.reasoningIssue) issues.push({ key: actual, message: record.reasoningIssue });
-    return { key: actual, record, lane: 0, missing, eligibleParent: !!record.entryId && !!record.blockId && !duplicate };
+    const consistent = !!record.entryId && !!record.blockId && (record.blockId.startsWith('wb-progress-') ? record.blockId === 'wb-progress-' + record.entryId : record.blockId === record.entryId);
+    if (record.entryId && record.blockId && !consistent) issues.push({ key: actual, message: '记录标识与原文区块不一致，请检查原文。' });
+    return { key: actual, record, lane: 0, missing, eligibleParent: consistent && !duplicate };
   });
   const lookup = new Map<string, ResearchHistoryNode[]>();
   for (const node of nodes) for (const source of [node.record.path.replace(/\.md$/, ''), node.record.path.split('/').at(-1)!.replace(/\.md$/, '')]) {
