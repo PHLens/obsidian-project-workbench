@@ -4,13 +4,14 @@ import { DEFAULT_SETTINGS, ResearchWorkbenchSettingTab } from './ui/settings';
 import type { ResearchWorkbenchSettings } from './ui/settings-model';
 import { normalizeColumnPreferences, type ColumnPreferences } from './ui/column-layout';
 import { normalizeTemplatePaths } from './ui/template-renderer';
+import { normalizeCaptureDirectories } from './model/capture-directories';
 
 export default class ResearchWorkbenchPlugin extends Plugin {
   settings: ResearchWorkbenchSettings = { ...DEFAULT_SETTINGS };
   private settingsWrite: Promise<void> = Promise.resolve();
   async onload(): Promise<void> {
     const loaded = await this.loadData() ?? {};
-    this.settings = { ...DEFAULT_SETTINGS, ...loaded, columnLayout: normalizeColumnPreferences(loaded.columnLayout), templatePaths: normalizeTemplatePaths(loaded.templatePaths) };
+    this.settings = { ...DEFAULT_SETTINGS, ...loaded, columnLayout: normalizeColumnPreferences(loaded.columnLayout), templatePaths: normalizeTemplatePaths(loaded.templatePaths), captureDirectories: normalizeCaptureDirectories(loaded.captureDirectories) };
     this.registerView(VIEW_TYPE_RESEARCH_WORKBENCH, (leaf) => new ResearchWorkbenchView(leaf, this.settings, { preferences: this.settings.columnLayout, templatePaths: this.settings.templatePaths, save: value => this.saveColumnPreferences(value) }));
     this.addSettingTab(new ResearchWorkbenchSettingTab(this.app, this));
     this.addCommand({ id: 'open-workbench', name: 'Open workbench', callback: () => void this.activate() });
@@ -27,10 +28,10 @@ export default class ResearchWorkbenchPlugin extends Plugin {
     return this.settingsWrite;
   }
   async saveSettings(): Promise<void> {
+    await this.writeSettings();
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
       leaf.view.setDataScope(this.settings); leaf.view.setColumnPreferences(this.settings.columnLayout); leaf.view.setTemplatePaths(this.settings.templatePaths);
     }
-    await this.writeSettings();
   }
   async saveColumnPreferences(value: ColumnPreferences): Promise<void> {
     this.settings.columnLayout = normalizeColumnPreferences(value);
