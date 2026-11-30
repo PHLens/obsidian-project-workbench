@@ -11,7 +11,7 @@ describe('template path settings', () => {
   it('shows six template fields and saves normalized paths without applying directory drafts', async () => {
     const { root, browser } = setupDom();
     const settings = { ...DEFAULT_SETTINGS, projectDirectories: ['Projects'], templatePaths: { ...DEFAULT_SETTINGS.templatePaths } };
-    const saveSettings = vi.fn(async () => {});
+    const saveSettings = vi.fn(async (patch: Partial<ResearchWorkbenchSettings>) => { Object.assign(settings, patch); });
     const tab = new ResearchWorkbenchSettingTab({} as App, { settings, saveSettings } as unknown as Plugin & { settings: ResearchWorkbenchSettings; saveSettings(): Promise<void> });
     root.appendChild(tab.containerEl); tab.display();
     expect(root.textContent).toContain('Templates');

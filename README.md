@@ -48,14 +48,18 @@ To try the plugin in Obsidian:
 1. Open `test-vault` as a Vault.
 2. Install or copy the same `main.js`, `manifest.json`, and `styles.css` into the plugin directory for the active device configuration.
 3. Enable **Project Workbench** in Community Plugins.
-4. In **Project Workbench → Data scope**, configure `Projects`, `Problems`, `Tasks`, `Inputs`, and `Records` for the respective directory fields.
+4. In **Project Workbench → Data scope**, configure `Projects`, `Problems`, `Tasks`, `Inputs`, and `Records` for the respective directory fields, then select **Apply directory settings**.
 5. Run **Open project workbench** from the command palette, select a project, and try the create/edit, focus, filter, and association actions.
 
 ## Directory configuration
 
-Directory lists are empty on first use. Configure the project, problem, task, pending-input, and progress-record directories in the plugin settings. Paths are relative to the vault; multiple directories are separated by commas, and subdirectories are included. New notes are created in the first configured directory for their type. Empty lists disable that data category.
+Directory lists are empty on first use. Configure the project, problem, task, default-material, and progress-record directories in the plugin settings. Paths are relative to the Vault root; multiple directories are separated by commas, and subdirectories are included when reading. Directory edits take effect together after **Apply directory settings**. Invalid paths keep the draft visible without applying any directory changes.
 
-The workbench reads Markdown only in the configured directories. Search and panel changes use the loaded snapshot; changes outside the configured directories do not schedule a reload.
+Under **Material save directories**, configure separate destination lists for papers, ideas, and notes. For example, papers can use `Library/Papers, Library/Reviews`, ideas can use `Ideas`, and notes can use `Notes`. The first directory is the default. The capture dialog shows the selected destination and allows switching among that type's configured directories. An empty per-type list falls back to **Default material directories**. If the preferred initial type has no destination, capture starts with another configured type. Changing types or destinations preserves entered content and associations.
+
+Destination folders must already exist. Absolute paths, traversal, empty path segments, backslashes, and Obsidian configuration directories are rejected. If a destination is removed from settings while capture is open, saving preserves the draft and asks for a current destination. Directory changes affect subsequent captures; existing records stay in place.
+
+The workbench reads Markdown only in the configured directories. Material scope includes the default-material directories and all explicit per-type destinations. Empty directory lists disable the corresponding category; materials remain enabled when any default or per-type root is configured. Search and panel changes use the loaded snapshot; changes outside the configured directories do not schedule a reload. Reordering destinations changes creation defaults without reloading note data.
 
 Settings are stored by Obsidian in `<config-dir>/plugins/research-workbench/data.json`, where `<config-dir>` is the vault's active configuration directory. The same location applies to separate desktop and mobile configuration directories. Keep this file local to the vault; distribute only `main.js`, `manifest.json`, and `styles.css` when updating the plugin. Updates preserve existing settings.
 
@@ -75,7 +79,7 @@ When Templater is installed, templates containing `<% ... %>` are executed throu
 
 The Inbox is available before the first project exists. Use **Add material** in the shared header or **New entry** in the Inbox to capture a paper, idea, or note with a title. Project and problem associations are optional during capture and can be added later. Capture from a project or problem starts with that context selected.
 
-Use **Reference existing note** to select a Markdown note from the vault. This creates a reference entry in the configured input directory while preserving the source note. Source directories do not become part of background loading.
+Use **Reference existing note** to select a Markdown note from the vault. This creates a reference entry in the selected material destination while preserving the source note. Source directories do not become part of background loading.
 
 Pending means provisionally valuable material whose value is not fully confirmed. Processed means its value has been confirmed and the source has been organized for traceability. Neither association nor reading progress completes this review. Existing association-oriented labels are displayed as pending until explicit confirmation; stored notes are not bulk-migrated.
 
@@ -84,6 +88,8 @@ The header Inbox icon and sidebar badge show the global pending backlog. Clickin
 Each Inbox entry supports multiple project/problem associations. Association changes preserve its processing state. Pending, processed, and all-item views keep entries accessible after processing. Problem **View material** and the project rail open a filtered Inbox; shared Inbox navigation returns to the global list.
 
 Click problem status, stage, role, or tags to edit that field. Project status, current gate, and next milestone also support direct editing. Pick an existing value or enter a custom one; Escape cancels. Tags support multiple values, and longer goal text uses save/cancel controls. A note changed externally while its editor is open produces a conflict message and preserves the entered value.
+
+**Problem status** (`status`) describes the problem lifecycle; **Research stage** (`stage`) describes its position in the research process. They are labeled separately on cards, editors, and filters. Updating either leaves the other unchanged. The full problem editor reads the current file when opening and saves only changed fields; a later external edit prevents the write and keeps the draft available.
 
 ## Adjustable columns and problem cards
 

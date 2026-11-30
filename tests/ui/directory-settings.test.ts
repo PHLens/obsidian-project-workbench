@@ -10,7 +10,7 @@ afterEach(() => vi.unstubAllGlobals());
 function setup(saveSettings = vi.fn(async () => {})) {
   const dom = setupDom();
   const settings = { ...DEFAULT_SETTINGS, projectDirectories: ['Projects'], problemDirectories: ['Problems'], taskDirectories: ['Tasks'], inputDirectories: ['Inputs'], recordDirectories: ['Records'], captureDirectories: { paper: [], idea: [], note: [] } } as ResearchWorkbenchSettings;
-  const plugin = { settings, saveSettings } as unknown as Plugin & { settings: ResearchWorkbenchSettings; saveSettings(): Promise<void> };
+  const plugin = { settings, saveSettings: async (patch: Partial<ResearchWorkbenchSettings>) => { await saveSettings(); Object.assign(settings, patch); } } as unknown as Plugin & { settings: ResearchWorkbenchSettings; saveSettings(): Promise<void> };
   const tab = new ResearchWorkbenchSettingTab({} as App, plugin); dom.root.appendChild(tab.containerEl); tab.display();
   const change = (name: string, value: string) => { const input = dom.root.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!; input.value = value; input.dispatchEvent(new dom.browser.Event('input', { bubbles: true }) as unknown as Event); };
   const apply = () => Array.from(dom.root.querySelectorAll('button')).find(button => button.textContent === '应用目录设置')!.click();

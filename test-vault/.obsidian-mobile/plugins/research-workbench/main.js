@@ -6841,10 +6841,12 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const heading = identity.createEl("strong");
   const title = heading.createEl("button", { cls: "rw-problem-title", text: problem.title, type: "button", attr: { id } });
   title.onclick = () => actions.openProblem(problem);
-  renderPropertyButton(identity, { path: problem.path, field: "status", label: "\u95EE\u9898\u72B6\u6001", value: problem.status ?? "", className: "rw-status", onEdit: (anchor) => actions.editProperty(problem.path, "problem", "status", anchor) });
+  const status = identity.createDiv({ cls: "rw-property-group" });
+  status.createEl("small", { cls: "rw-muted", text: "\u95EE\u9898\u72B6\u6001" });
+  renderPropertyButton(status, { path: problem.path, field: "status", label: "\u95EE\u9898\u72B6\u6001", value: problem.status ?? "", className: "rw-status", onEdit: (anchor) => actions.editProperty(problem.path, "problem", "status", anchor) });
   body.createEl("p", { cls: "rw-problem-summary" + (problem.summary ? "" : " rw-muted"), text: problem.summary ?? "\u6982\u8FF0\u5F85\u8865\u5145" });
   const meta = body.createDiv({ cls: "rw-problem-meta" });
-  for (const [field, label, value] of [["stage", "\u9636\u6BB5", problem.stage ?? ""], ["research_role", "\u89D2\u8272", problem.researchRole ?? ""], ["tags", "\u6807\u7B7E", problem.tags ?? []]]) {
+  for (const [field, label, value] of [["stage", "\u7814\u7A76\u9636\u6BB5", problem.stage ?? ""], ["research_role", "\u89D2\u8272", problem.researchRole ?? ""], ["tags", "\u6807\u7B7E", problem.tags ?? []]]) {
     const group = meta.createDiv({ cls: "rw-property-group" });
     group.createEl("small", { cls: "rw-muted", text: label });
     renderPropertyButton(group, { path: problem.path, field, label, value, onEdit: (anchor) => actions.editProperty(problem.path, "problem", field, anchor) });
@@ -7156,7 +7158,7 @@ function renderWorkbenchContents(container, context, actions) {
   const main = layout.createDiv({ cls: "rw-main-column" });
   const snapshot = context.snapshot;
   if (context.state.panel === "inbox") {
-    if (context.inputConfigured === false) main.createEl("p", { cls: "rw-muted", text: "\u8BF7\u5148\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u5E76\u521B\u5EFA\u5F85\u8BA8\u8BBA\u8F93\u5165\u76EE\u5F55\u3002" });
+    if (context.inputConfigured === false) main.createEl("p", { cls: "rw-muted", text: "\u8BF7\u5148\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u5E76\u521B\u5EFA\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u6216\u5404\u7C7B\u578B\u7684\u4FDD\u5B58\u76EE\u5F55\u3002" });
     renderInboxPanel(main, { entries: context.inbox ?? [], filters: { view: context.state.inboxView, kind: context.state.inboxKind, query: context.state.query, association: context.state.inboxAssociation, problemPaths: context.inboxProblemPaths }, files: context.files ?? [] }, actions);
     return root;
   }
@@ -7213,7 +7215,8 @@ function renderWorkbenchContents(container, context, actions) {
     }
     const controls = problemArea.createDiv({ cls: "rw-filter-panel" });
     const createSelect = (label, values, selected) => {
-      const select = controls.createEl("select", { attr: { "aria-label": label } });
+      const group = controls.createEl("label", { text: label });
+      const select = group.createEl("select", { attr: { "aria-label": label } });
       select.multiple = true;
       for (const value of [.../* @__PURE__ */ new Set([...values, ...selected])]) {
         const option = select.createEl("option", { value, text: value });
@@ -7221,8 +7224,8 @@ function renderWorkbenchContents(container, context, actions) {
       }
       return select;
     };
-    const status = createSelect("\u72B6\u6001\u7B5B\u9009", ["proposed", "active", "exploring", "in-progress", "completed", "archived"], context.state.status);
-    const stage = createSelect("\u9636\u6BB5\u7B5B\u9009", ["inbox", "analysis", "evaluation", "decision", "completed"], context.state.stage);
+    const status = createSelect("\u95EE\u9898\u72B6\u6001\u7B5B\u9009", ["inbox", "proposed", "active", "exploring", "in-progress", "blocked", "completed", "archived", ...snapshot.problems.flatMap((problem) => problem.status ? [problem.status] : [])], context.state.status);
+    const stage = createSelect("\u7814\u7A76\u9636\u6BB5\u7B5B\u9009", ["inbox", "analysis", "evaluation", "decision", "completed", ...snapshot.problems.flatMap((problem) => problem.stage ? [problem.stage] : [])], context.state.stage);
     const role = createSelect("\u8D44\u6E90\u89D2\u8272\u7B5B\u9009", ["mainline", "probe", "parked"], context.state.researchRole);
     const archived = controls.createEl("label");
     const archivedInput = archived.createEl("input", { type: "checkbox" });
@@ -7261,8 +7264,9 @@ function getModalFieldAttributes(options) {
 var FIELD_COPY = {
   captureTitle: { label: "\u8D44\u6599\u6807\u9898", description: "\u5199\u4E00\u4E2A\u4FBF\u4E8E\u7A0D\u540E\u627E\u5230\u7684\u6807\u9898\uFF1B\u53EF\u4EE5\u5148\u8BB0\u5F55\uFF0C\u518D\u6574\u7406\u5173\u8054\u3002" },
   captureKind: { label: "\u8D44\u6599\u7C7B\u578B", description: "\u9009\u62E9\u8BBA\u6587\u3001\u60F3\u6CD5\u6216\u666E\u901A\u7B14\u8BB0\u3002" },
+  captureDirectory: { label: "\u4FDD\u5B58\u76EE\u5F55", description: "\u76F8\u5BF9 Vault \u6839\u76EE\u5F55\uFF1B\u53EF\u9009\u62E9\u8BE5\u8D44\u6599\u7C7B\u578B\u5DF2\u914D\u7F6E\u7684\u76EE\u5F55\u3002" },
   captureContent: { label: "\u5185\u5BB9\u6216\u7B80\u8FF0", description: "\u53EF\u9009\uFF1A\u5199\u4E0B\u8981\u70B9\u3001\u60F3\u6CD5\u6216\u9700\u8981\u7EE7\u7EED\u9605\u8BFB\u7684\u5185\u5BB9\u3002" },
-  problemStatus: { label: "\u72B6\u6001", description: "\u8BF4\u660E\u8FD9\u4E2A\u7814\u7A76\u95EE\u9898\u5F53\u524D\u5904\u4E8E\u4EC0\u4E48\u751F\u547D\u5468\u671F\u72B6\u6001\u3002", example: "\u793A\u4F8B\uFF1Aexploring\u3001active\u3001completed" },
+  problemStatus: { label: "\u95EE\u9898\u72B6\u6001", description: "\u8BF4\u660E\u8FD9\u4E2A\u7814\u7A76\u95EE\u9898\u5F53\u524D\u5904\u4E8E\u4EC0\u4E48\u751F\u547D\u5468\u671F\u72B6\u6001\uFF1B\u4E0E\u7814\u7A76\u9636\u6BB5\u5206\u522B\u4FDD\u5B58\u3002", example: "\u793A\u4F8B\uFF1Aexploring\u3001active\u3001completed" },
   problemStage: { label: "\u7814\u7A76\u9636\u6BB5", description: "\u8BF4\u660E\u95EE\u9898\u5F53\u524D\u4F4D\u4E8E\u7814\u7A76\u6D41\u7A0B\u7684\u54EA\u4E2A\u9636\u6BB5\u3002", example: "\u793A\u4F8B\uFF1Ainbox\u3001analysis\u3001evaluation" },
   researchRole: { label: "\u8D44\u6E90\u89D2\u8272", description: "\u8BF4\u660E\u5B83\u5728\u7814\u7A76\u4E2D\u7684\u4F5C\u7528\uFF1A\u4E3B\u7EBF\u3001\u63A2\u7D22\u652F\u7EBF\u6216\u6682\u5B58\u3002", example: "\u793A\u4F8B\uFF1Amainline\u3001probe\u3001parked" },
   taskStatus: { label: "\u4EFB\u52A1\u72B6\u6001", description: "\u8BF4\u660E\u4EFB\u52A1\u662F\u5426\u4ECD\u5F85\u5904\u7406\u3002", example: "\u793A\u4F8B\uFF1Aopen\u3001done\u3001blocked" },
@@ -7717,21 +7721,48 @@ var EditProblemModal = class extends import_obsidian4.Modal {
     super(app);
     this.initial = initial;
     this.submit = submit;
+    __publicField(this, "saving", false);
+  }
+  close() {
+    if (!this.saving) super.close();
   }
   onOpen() {
     this.contentEl.addClass("rw-modal-form");
     this.titleEl.setText("\u7F16\u8F91\u7814\u7A76\u95EE\u9898");
-    const status = createModalField(this.contentEl, { key: "problemStatus", control: "input", value: this.initial.status, required: true }).input;
-    const stage = createModalField(this.contentEl, { key: "problemStage", control: "input", value: this.initial.stage, required: true }).input;
-    const role = createModalField(this.contentEl, { key: "researchRole", control: "input", value: this.initial.researchRole, required: true }).input;
+    const status = createModalField(this.contentEl, { key: "problemStatus", control: "input", value: this.initial.status }).input;
+    const stage = createModalField(this.contentEl, { key: "problemStage", control: "input", value: this.initial.stage }).input;
+    const role = createModalField(this.contentEl, { key: "researchRole", control: "input", value: this.initial.researchRole }).input;
+    const error = this.contentEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
     const button = this.contentEl.createEl("button", { cls: "mod-cta rw-modal-button", text: "\u4FDD\u5B58\u95EE\u9898\u5C5E\u6027" });
     button.onclick = async () => {
-      if (!status.value.trim() || !stage.value.trim() || !role.value.trim()) {
-        new import_obsidian4.Notice("\u72B6\u6001\u3001\u9636\u6BB5\u548C\u8D44\u6E90\u89D2\u8272\u4E0D\u80FD\u4E3A\u7A7A\u3002");
-        return;
+      if (this.saving) return;
+      error.setText("");
+      const result = { status: status.value.trim(), stage: stage.value.trim(), researchRole: role.value.trim() };
+      for (const [key, control, label] of [["status", status, "\u95EE\u9898\u72B6\u6001"], ["stage", stage, "\u7814\u7A76\u9636\u6BB5"], ["researchRole", role, "\u8D44\u6E90\u89D2\u8272"]]) {
+        if (result[key] !== this.initial[key].trim() && !result[key]) {
+          error.setText(`${label}\u4E0D\u80FD\u4E3A\u7A7A\u3002`);
+          control.focus();
+          return;
+        }
       }
-      await this.submit({ status: status.value.trim(), stage: stage.value.trim(), researchRole: role.value.trim() });
-      this.close();
+      this.saving = true;
+      const controls = [status, stage, role, button];
+      controls.forEach((control) => {
+        control.disabled = true;
+      });
+      try {
+        await this.submit(result);
+        this.saving = false;
+        this.close();
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        this.saving = false;
+        controls.forEach((control) => {
+          control.disabled = false;
+        });
+      }
     };
     status.focus();
   }
@@ -7893,6 +7924,42 @@ function createAssociationPicker(container, options) {
   return { root, getValue: () => [...selected] };
 }
 
+// src/model/capture-directories.ts
+var CAPTURE_KINDS = ["paper", "idea", "note"];
+function validateCaptureDirectory(value) {
+  if (!value || /[\\\u0000-\u001f\u007f]/.test(value) || /^(\/|~(?:\/|$)|[a-z][a-z\d+.-]*:)/i.test(value) || value.split("/").some((segment) => !segment.trim() || segment === "." || segment === ".." || /^\.obsidian/i.test(segment))) {
+    throw new Error("\u8BF7\u586B\u5199 Vault \u6839\u76EE\u5F55\u4E0B\u7684\u76F8\u5BF9\u76EE\u5F55\uFF0C\u4E0D\u80FD\u5305\u542B\u7EDD\u5BF9\u8DEF\u5F84\u3001\u7A7A\u8DEF\u5F84\u6BB5\u3001..\u3001\u53CD\u659C\u6760\u6216 Obsidian \u914D\u7F6E\u76EE\u5F55\u3002");
+  }
+}
+function parseDirectoryDraft(value) {
+  const directories = value.split(",").map((path) => path.trim()).filter(Boolean);
+  directories.forEach(validateCaptureDirectory);
+  return [...new Set(directories)];
+}
+function safeDirectories(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((path) => typeof path === "string").map((path) => path.trim()).filter((path) => {
+    try {
+      validateCaptureDirectory(path);
+      return true;
+    } catch {
+      return false;
+    }
+  }))];
+}
+function normalizeCaptureDirectories(value) {
+  const map2 = value && typeof value === "object" ? value : {};
+  return { paper: safeDirectories(map2.paper), idea: safeDirectories(map2.idea), note: safeDirectories(map2.note) };
+}
+function captureDestinations(kind, configured, fallback) {
+  const directories = normalizeCaptureDirectories(configured)[kind];
+  return directories.length ? directories : safeDirectories(fallback);
+}
+function effectiveInputDirectories(configured, fallback) {
+  const normalized = normalizeCaptureDirectories(configured);
+  return [.../* @__PURE__ */ new Set([...safeDirectories(fallback), ...CAPTURE_KINDS.flatMap((kind) => normalized[kind])])];
+}
+
 // src/ui/modals/inbox-capture-modal.ts
 var InboxCaptureModal = class extends import_obsidian8.Modal {
   constructor(app, options) {
@@ -7912,8 +7979,38 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
     title.name = "title";
     const kind = createModalField(form, { key: "captureKind", control: "select" }).input;
     for (const [value, label] of [["idea", "\u60F3\u6CD5"], ["paper", "\u8BBA\u6587"], ["note", "\u7B14\u8BB0"]]) kind.createEl("option", { value, text: label });
-    kind.value = this.options.kind ?? (this.options.mode === "reference" ? "note" : "idea");
+    const preferred = this.options.kind ?? (this.options.mode === "reference" ? "note" : "idea");
+    const configured = this.options.directories();
+    kind.value = configured[preferred].length ? preferred : CAPTURE_KINDS.find((value) => configured[value].length) ?? preferred;
     kind.name = "kind";
+    const directory = createModalField(form, { key: "captureDirectory", control: "select", required: true }).input;
+    directory.name = "directory";
+    const directoryHint = directory.parentElement.createEl("small", { cls: "rw-form-description rw-capture-destination" });
+    directoryHint.setAttribute("aria-live", "polite");
+    const directoryMessage = directory.parentElement.createDiv({ cls: "rw-form-error" });
+    directoryMessage.setAttribute("aria-live", "polite");
+    const showDirectory = () => {
+      directoryHint.setText(directory.value ? `\u4FDD\u5B58\u5230\uFF1A${directory.value}` : "");
+    };
+    const updateDirectories = (requireReselection = false) => {
+      const previous = directory.value;
+      const choices = this.options.directories()[kind.value] ?? [];
+      directory.empty();
+      directoryMessage.setText("");
+      if (!choices.length) {
+        directory.createEl("option", { value: "", text: "\u5C1A\u672A\u914D\u7F6E\u4FDD\u5B58\u76EE\u5F55" });
+        directoryMessage.setText("\u8BF7\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u8BE5\u7C7B\u578B\u7684\u4FDD\u5B58\u76EE\u5F55\u6216\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u3002");
+      } else {
+        if (requireReselection && !choices.includes(previous)) directory.createEl("option", { value: "", text: "\u76EE\u5F55\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9" });
+        choices.forEach((value) => directory.createEl("option", { value, text: value }));
+      }
+      directory.value = choices.includes(previous) ? previous : requireReselection ? "" : choices[0] ?? "";
+      directory.disabled = !choices.length;
+      showDirectory();
+    };
+    kind.onchange = () => updateDirectories();
+    directory.onchange = showDirectory;
+    updateDirectories();
     let selectedNote;
     if (this.options.mode === "reference") {
       const group = form.createDiv({ cls: "rw-form-field" });
@@ -7965,6 +8062,16 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
         error.setText("\u8BF7\u9009\u62E9\u8981\u5F15\u7528\u7684\u539F\u7B14\u8BB0\u3002");
         return;
       }
+      if (!CAPTURE_KINDS.includes(kind.value)) {
+        error.setText("\u8BF7\u9009\u62E9\u6709\u6548\u7684\u8D44\u6599\u7C7B\u578B\u3002");
+        return;
+      }
+      if (!directory.value || !this.options.directories()[kind.value].includes(directory.value)) {
+        updateDirectories(true);
+        error.setText("\u8BF7\u9009\u62E9\u8BE5\u7C7B\u578B\u5F53\u524D\u5DF2\u914D\u7F6E\u7684\u4FDD\u5B58\u76EE\u5F55\u3002");
+        directory.focus();
+        return;
+      }
       this.saving = true;
       const controls = Array.from(form.querySelectorAll("input,textarea,select,button"));
       const disabled = controls.map((control) => control.disabled);
@@ -7972,7 +8079,7 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
         control.disabled = true;
       });
       try {
-        await this.options.submit({ title: title.value.trim(), kind: kind.value, content: content.value.trim(), sourceValue: selectedNote ? `[[${selectedNote.path}]]` : source2?.value.trim() ?? "", projects: projects.getValue(), problems: problems.getValue() });
+        await this.options.submit({ title: title.value.trim(), kind: kind.value, directory: directory.value, content: content.value.trim(), sourceValue: selectedNote ? `[[${selectedNote.path}]]` : source2?.value.trim() ?? "", projects: projects.getValue(), problems: problems.getValue() });
         this.saving = false;
         this.close();
       } catch (reason) {
@@ -7982,6 +8089,7 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
         controls.forEach((control, index) => {
           control.disabled = disabled[index];
         });
+        updateDirectories(true);
       }
     };
     save.onclick = () => void submit();
@@ -8067,10 +8175,11 @@ function preserveCaptureContent(raw, content, placedInBody) {
   return raw + (raw.endsWith("\n") ? "\n" : "\n\n") + "## \u5907\u6CE8\n\n" + notes + "\n";
 }
 async function createInboxEntry(app, input, directory, templatePaths = {}) {
-  if (!directory?.trim()) throw new Error("\u8BF7\u5148\u914D\u7F6E\u5F85\u8BA8\u8BBA\u8F93\u5165\u76EE\u5F55\u3002");
+  if (!directory?.trim()) throw new Error("\u8BF7\u5148\u914D\u7F6E\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55\u3002");
+  validateCaptureDirectory(directory);
   validateMarkdownPath(`${directory}/entry.md`);
   const folder = app.vault.getAbstractFileByPath(directory);
-  if (!folder || !("children" in folder)) throw new Error("\u914D\u7F6E\u7684\u5F85\u8BA8\u8BBA\u8F93\u5165\u76EE\u5F55\u4E0D\u5B58\u5728\uFF0C\u8BF7\u5148\u521B\u5EFA\u8BE5\u76EE\u5F55\u3002");
+  if (!folder || !("children" in folder)) throw new Error("\u914D\u7F6E\u7684\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55\u4E0D\u5B58\u5728\u6216\u4E0D\u662F\u6587\u4EF6\u5939\uFF0C\u8BF7\u5148\u521B\u5EFA\u8BE5\u76EE\u5F55\u3002");
   const title = input.title.trim();
   if (!title) throw new Error("\u8BF7\u8F93\u5165\u8D44\u6599\u6807\u9898\u3002");
   if (!["paper", "idea", "note"].includes(input.kind)) throw new Error("\u8BF7\u9009\u62E9\u8D44\u6599\u7C7B\u578B\u3002");
@@ -8641,6 +8750,8 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     super(leaf);
     this.columnStorage = columnStorage;
     __publicField(this, "dataScope");
+    __publicField(this, "captureDirectories");
+    __publicField(this, "inputFallback");
     __publicField(this, "columnPreferences");
     __publicField(this, "templatePaths");
     __publicField(this, "columnController");
@@ -8666,7 +8777,9 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     __publicField(this, "projectPath", "");
     __publicField(this, "state", { ...DEFAULT_WORKBENCH_STATE, projectPath: this.projectPath });
     this.workbenchLeaf = leaf;
-    this.dataScope = resolveDataScope(dataScope);
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories);
+    this.inputFallback = dataScope.inputDirectories ?? [];
+    this.dataScope = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
     this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences);
     this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
   }
@@ -8749,17 +8862,24 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     this.queryRenderTimer = void 0;
   }
   setDataScope(dataScope) {
-    const next = resolveDataScope(dataScope);
-    if (JSON.stringify(next) === JSON.stringify(this.dataScope)) return;
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories);
+    this.inputFallback = dataScope.inputDirectories ?? [];
+    const next = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
+    const signature = (scope) => JSON.stringify(Object.entries(scope).map(([key, roots]) => [key, [...roots].sort()]));
+    const changed = signature(next) !== signature(this.dataScope);
     this.dataScope = next;
-    void this.refresh();
+    if (changed) void this.refresh();
   }
   setColumnPreferences(value) {
     this.columnPreferences = normalizeColumnPreferences(value);
     this.columnController?.update(this.columnPreferences);
   }
   setTemplatePaths(value) {
-    this.templatePaths = normalizeTemplatePaths(value);
+    const next = normalizeTemplatePaths(value);
+    const signature = (paths) => JSON.stringify([...new Set(Object.values(paths).filter((path) => path && isPathInDirectories(path, allDataDirectories(this.dataScope))))].sort());
+    const changed = signature(next) !== signature(this.templatePaths);
+    this.templatePaths = next;
+    if (changed && this.opened && !this.disposed) void this.refresh();
   }
   isTemplatePath(path) {
     return Object.values(this.templatePaths).some((templatePath) => templatePath === path);
@@ -8994,15 +9114,15 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     }
   }
   async openCapture(mode, context = {}) {
-    let directory;
-    try {
-      directory = this.requireDirectory("inputDirectories");
-    } catch (error) {
-      new import_obsidian10.Notice(String(error));
-      return;
-    }
-    new InboxCaptureModal(this.app, { mode, kind: mode === "new" ? "idea" : "note", context, candidates: this.candidates(), submit: async (input) => {
-      const path = await createInboxEntry(this.app, input, directory, this.templatePaths);
+    const directories = () => ({
+      paper: captureDestinations("paper", this.captureDirectories, this.inputFallback),
+      idea: captureDestinations("idea", this.captureDirectories, this.inputFallback),
+      note: captureDestinations("note", this.captureDirectories, this.inputFallback)
+    });
+    new InboxCaptureModal(this.app, { mode, kind: mode === "new" ? "idea" : "note", context, directories, candidates: this.candidates(), submit: async (input) => {
+      if (!CAPTURE_KINDS.includes(input.kind)) throw new Error("\u8BF7\u9009\u62E9\u6709\u6548\u7684\u8D44\u6599\u7C7B\u578B\u3002");
+      if (!input.directory || !directories()[input.kind].includes(input.directory)) throw new Error("\u4FDD\u5B58\u76EE\u5F55\u914D\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u8BE5\u7C7B\u578B\u7684\u4FDD\u5B58\u76EE\u5F55\u3002");
+      const path = await createInboxEntry(this.app, input, input.directory, this.templatePaths);
       await this.refreshAffected(path);
     } }).open();
   }
@@ -9015,7 +9135,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     const expectedHash = sha256(raw);
     const value = field === "tags" ? stringLinks(fm.tags) : typeof fm[field] === "string" ? fm[field] : "";
     this.closePropertyEditor = openPropertyEditor(anchor, {
-      label: PROPERTY_LABELS[field],
+      label: field === "status" ? entity === "problem" ? "\u95EE\u9898\u72B6\u6001" : "\u9879\u76EE\u72B6\u6001" : PROPERTY_LABELS[field],
       mode: field === "tags" ? "tags" : field === "current_gate" || field === "next_milestone" ? "text" : "single",
       value,
       choices: getPropertySuggestions((this.cachedFiles ?? []).filter((item) => isPathInDirectories(item.path, entity === "project" ? this.dataScope.projectDirectories : this.dataScope.problemDirectories)), entity, field),
@@ -9123,19 +9243,24 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
   async editProblem(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof import_obsidian10.TFile)) return;
-    const cache = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-    new EditProblemModal(this.app, { status: String(cache.status ?? "exploring"), stage: String(cache.stage ?? "inbox"), researchRole: String(cache.research_role ?? "mainline") }, async (result) => {
-      try {
-        await writeFrontmatterWithExpectedHash(this.app, path, sha256(await this.app.vault.read(file)), (frontmatter) => {
-          frontmatter.status = result.status;
-          frontmatter.stage = result.stage;
-          frontmatter.research_role = result.researchRole;
-        });
-        await this.refresh();
-      } catch (error) {
-        new import_obsidian10.Notice(String(error));
-      }
-    }).open();
+    try {
+      const raw = await this.app.vault.read(file);
+      if (this.disposed) return;
+      const fm = parseNote({ path, content: raw }).frontmatter;
+      const expectedHash = sha256(raw);
+      const initial = { status: String(fm.status ?? ""), stage: String(fm.stage ?? ""), researchRole: String(fm.research_role ?? "") };
+      new EditProblemModal(this.app, initial, async (result) => {
+        const patch = {};
+        for (const [key, field] of [["status", "status"], ["stage", "stage"], ["researchRole", "research_role"]]) {
+          if (result[key] !== initial[key].trim()) patch[field] = result[key];
+        }
+        if (!Object.keys(patch).length) return;
+        await writeFrontmatterWithExpectedHash(this.app, path, expectedHash, (frontmatter) => Object.assign(frontmatter, patch));
+        await this.refreshAffected(path);
+      }).open();
+    } catch (error) {
+      new import_obsidian10.Notice(String(error));
+    }
   }
   async editGoals() {
     if (!this.snapshot) return;
@@ -9256,7 +9381,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
 var import_obsidian11 = require("obsidian");
 
 // src/ui/settings-model.ts
-var DEFAULT_SETTINGS = { density: "comfortable", accentMode: "theme", rightRail: "fixed", tagMode: "full", iconStyle: "linear", columnLayout: normalizeColumnPreferences(), templatePaths: DEFAULT_TEMPLATE_PATHS, ...DEFAULT_DATA_SCOPE };
+var DEFAULT_SETTINGS = { density: "comfortable", accentMode: "theme", rightRail: "fixed", tagMode: "full", iconStyle: "linear", columnLayout: normalizeColumnPreferences(), templatePaths: DEFAULT_TEMPLATE_PATHS, captureDirectories: normalizeCaptureDirectories(void 0), ...DEFAULT_DATA_SCOPE };
 
 // src/ui/settings.ts
 var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingTab {
@@ -9270,27 +9395,25 @@ var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingT
     this.containerEl.empty();
     new import_obsidian11.Setting(this.containerEl).setName("Appearance").setHeading();
     new import_obsidian11.Setting(this.containerEl).setName("\u4FE1\u606F\u5BC6\u5EA6").addDropdown((dropdown) => dropdown.addOptions({ comfortable: "\u8212\u9002", standard: "\u6807\u51C6", compact: "\u7D27\u51D1" }).setValue(plugin.settings.density).onChange(async (value) => {
-      plugin.settings.density = value;
-      await plugin.saveSettings();
+      await plugin.saveSettings({ density: value });
     }));
     new import_obsidian11.Setting(this.containerEl).setName("\u5F3A\u8C03\u8272").addDropdown((dropdown) => dropdown.addOptions({ theme: "\u8DDF\u968F Obsidian", indigo: "\u975B\u7D2B" }).setValue(plugin.settings.accentMode).onChange(async (value) => {
-      plugin.settings.accentMode = value;
-      await plugin.saveSettings();
+      await plugin.saveSettings({ accentMode: value });
     }));
     new import_obsidian11.Setting(this.containerEl).setName("\u6807\u7B7E\u663E\u793A").addDropdown((dropdown) => dropdown.addOptions({ full: "\u5B8C\u6574", compact: "\u7D27\u51D1", icon: "\u53EA\u663E\u793A\u56FE\u6807" }).setValue(plugin.settings.tagMode).onChange(async (value) => {
-      plugin.settings.tagMode = value;
-      await plugin.saveSettings();
+      await plugin.saveSettings({ tagMode: value });
     }));
     new import_obsidian11.Setting(this.containerEl).setName("\u56FE\u6807\u98CE\u683C").addDropdown((dropdown) => dropdown.addOptions({ linear: "\u7EBF\u6027", solid: "\u5B9E\u5FC3" }).setValue(plugin.settings.iconStyle).onChange(async (value) => {
-      plugin.settings.iconStyle = value;
-      await plugin.saveSettings();
+      await plugin.saveSettings({ iconStyle: value });
     }));
     new import_obsidian11.Setting(this.containerEl).setName("Templates").setHeading();
     const templateSetting = (name, key) => {
-      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc("Vault \u5185\u76F8\u5BF9 Markdown \u8DEF\u5F84\uFF1B\u7559\u7A7A\u4F7F\u7528\u5185\u7F6E\u6A21\u677F\u3002").addText((text) => text.setValue(plugin.settings.templatePaths[key]).onChange(async (value) => {
-        plugin.settings.templatePaths = normalizeTemplatePaths({ ...plugin.settings.templatePaths, [key]: value });
-        await plugin.saveSettings();
-      }));
+      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc("Vault \u5185\u76F8\u5BF9 Markdown \u8DEF\u5F84\uFF1B\u7559\u7A7A\u4F7F\u7528\u5185\u7F6E\u6A21\u677F\u3002").addText((text) => {
+        text.inputEl.setAttribute("aria-label", name);
+        text.setValue(plugin.settings.templatePaths[key]).onChange(async (value) => {
+          await plugin.saveSettings({ templatePaths: { [key]: normalizeTemplatePaths({ [key]: value })[key] } });
+        });
+      });
     };
     templateSetting("\u9879\u76EE\u6A21\u677F", "project");
     templateSetting("\u95EE\u9898\u6A21\u677F", "problem");
@@ -9299,18 +9422,70 @@ var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingT
     templateSetting("\u60F3\u6CD5\u6A21\u677F", "idea");
     templateSetting("\u7B14\u8BB0\u6A21\u677F", "note");
     new import_obsidian11.Setting(this.containerEl).setName("Data scope").setHeading();
-    const directorySetting = (name, description, key) => {
-      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc(description).addText((text) => text.setValue(plugin.settings[key].join(", ")).onChange(async (value) => {
-        const directories = normalizeDirectoryList(value);
-        plugin.settings[key] = directories;
-        await plugin.saveSettings();
-      }));
+    const scopeKeys = ["projectDirectories", "problemDirectories", "taskDirectories", "inputDirectories", "recordDirectories"];
+    const capture = normalizeCaptureDirectories(plugin.settings.captureDirectories);
+    const drafts = /* @__PURE__ */ new Map();
+    const controls = [];
+    const directorySetting = (name, description, key, initial) => {
+      const draft = { name, value: initial.join(", ") };
+      drafts.set(key, draft);
+      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc(description).addText((text) => {
+        text.inputEl.setAttribute("aria-label", name);
+        controls.push(text.inputEl);
+        text.setValue(draft.value).onChange((value) => {
+          draft.value = value;
+        });
+      });
     };
-    directorySetting("\u9879\u76EE\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u548C\u76D1\u542C\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u9879\u76EE Markdown\u3002\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\u3002", "projectDirectories");
-    directorySetting("\u95EE\u9898\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u95EE\u9898\u3002", "problemDirectories");
-    directorySetting("\u4EFB\u52A1\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u4EFB\u52A1\u3002", "taskDirectories");
-    directorySetting("\u5F85\u8BA8\u8BBA\u8F93\u5165\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u6536\u4EF6\u7BB1\u8F93\u5165\u3002", "inputDirectories");
-    directorySetting("\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u65E5\u671F\u8BB0\u5F55\u3002", "recordDirectories");
+    directorySetting("\u9879\u76EE\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u548C\u76D1\u542C\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u9879\u76EE Markdown\u3002\u8DEF\u5F84\u76F8\u5BF9 Vault \u6839\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\u3002", "projectDirectories", plugin.settings.projectDirectories);
+    directorySetting("\u95EE\u9898\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u95EE\u9898\u3002", "problemDirectories", plugin.settings.problemDirectories);
+    directorySetting("\u4EFB\u52A1\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u4EFB\u52A1\u3002", "taskDirectories", plugin.settings.taskDirectories);
+    directorySetting("\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55", "\u8D44\u6599\u7C7B\u578B\u672A\u5355\u72EC\u914D\u7F6E\u65F6\u4F7F\u7528\u8FD9\u4E9B\u76EE\u5F55\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\u3002", "inputDirectories", plugin.settings.inputDirectories);
+    directorySetting("\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u65E5\u671F\u8BB0\u5F55\u3002", "recordDirectories", plugin.settings.recordDirectories);
+    new import_obsidian11.Setting(this.containerEl).setName("\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55").setHeading();
+    for (const [kind, name] of [["paper", "\u8BBA\u6587\u4FDD\u5B58\u76EE\u5F55"], ["idea", "\u60F3\u6CD5\u4FDD\u5B58\u76EE\u5F55"], ["note", "\u7B14\u8BB0\u4FDD\u5B58\u76EE\u5F55"]]) {
+      directorySetting(name, "Vault \u6839\u76EE\u5F55\u4E0B\u5DF2\u5B58\u5728\u7684\u76F8\u5BF9\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\uFF0C\u5F55\u5165\u65F6\u53EF\u5207\u6362\u3002\u7559\u7A7A\u6CBF\u7528\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u3002", kind, capture[kind]);
+    }
+    const error = this.containerEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
+    const message = this.containerEl.createDiv();
+    message.setAttribute("role", "status");
+    let saving = false;
+    new import_obsidian11.Setting(this.containerEl).setName("\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E").setDesc("\u7EDF\u4E00\u4FDD\u5B58\u4EE5\u4E0A\u76EE\u5F55\u914D\u7F6E\u5E76\u66F4\u65B0\u5DE5\u4F5C\u53F0\u3002").addButton((button) => button.setButtonText("\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E").setCta().onClick(async () => {
+      if (saving) return;
+      error.setText("");
+      message.setText("");
+      const parsed = /* @__PURE__ */ new Map();
+      for (const [key, draft] of drafts) {
+        try {
+          parsed.set(key, parseDirectoryDraft(draft.value));
+        } catch (reason) {
+          error.setText(`${draft.name}\uFF1A${reason instanceof Error ? reason.message : String(reason)}`);
+          return;
+        }
+      }
+      saving = true;
+      button.setDisabled(true);
+      controls.forEach((control) => {
+        control.disabled = true;
+      });
+      const patch = { captureDirectories: { paper: parsed.get("paper"), idea: parsed.get("idea"), note: parsed.get("note") } };
+      scopeKeys.forEach((key) => {
+        patch[key] = parsed.get(key);
+      });
+      try {
+        await plugin.saveSettings(patch);
+        message.setText("\u76EE\u5F55\u8BBE\u7F6E\u5DF2\u5E94\u7528\u3002");
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        saving = false;
+        button.setDisabled(false);
+        controls.forEach((control) => {
+          control.disabled = false;
+        });
+      }
+    }));
   }
 };
 
@@ -9323,7 +9498,7 @@ var ResearchWorkbenchPlugin = class extends import_obsidian12.Plugin {
   }
   async onload() {
     const loaded = await this.loadData() ?? {};
-    this.settings = { ...DEFAULT_SETTINGS, ...loaded, columnLayout: normalizeColumnPreferences(loaded.columnLayout), templatePaths: normalizeTemplatePaths(loaded.templatePaths) };
+    this.settings = { ...DEFAULT_SETTINGS, ...loaded, columnLayout: normalizeColumnPreferences(loaded.columnLayout), templatePaths: normalizeTemplatePaths(loaded.templatePaths), captureDirectories: normalizeCaptureDirectories(loaded.captureDirectories) };
     this.registerView(VIEW_TYPE_RESEARCH_WORKBENCH, (leaf) => new ResearchWorkbenchView(leaf, this.settings, { preferences: this.settings.columnLayout, templatePaths: this.settings.templatePaths, save: (value) => this.saveColumnPreferences(value) }));
     this.addSettingTab(new ResearchWorkbenchSettingTab(this.app, this));
     this.addCommand({ id: "open-workbench", name: "Open workbench", callback: () => void this.activate() });
@@ -9334,24 +9509,25 @@ var ResearchWorkbenchPlugin = class extends import_obsidian12.Plugin {
     this.addCommand({ id: "open-inbox", name: "Open inbox", callback: () => void this.withView((view) => view.openGlobalInbox()) });
     this.addCommand({ id: "reference-note", name: "Add existing note to inbox", callback: () => void this.withView((view) => view.captureExistingNote()) });
   }
-  writeSettings() {
-    const value = JSON.parse(JSON.stringify(this.settings));
+  saveSettings(patch = {}) {
+    const changes = JSON.parse(JSON.stringify(patch));
     this.settingsWrite = this.settingsWrite.catch(() => {
-    }).then(() => this.saveData(value));
+    }).then(async () => {
+      const next = { ...this.settings, ...changes, templatePaths: normalizeTemplatePaths({ ...this.settings.templatePaths, ...changes.templatePaths }) };
+      await this.saveData(next);
+      this.settings = next;
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
+        if (changes.templatePaths) leaf.view.setTemplatePaths(next.templatePaths);
+        if (["projectDirectories", "problemDirectories", "taskDirectories", "inputDirectories", "recordDirectories", "captureDirectories"].some((key) => key in changes)) leaf.view.setDataScope(next);
+        if (changes.columnLayout) leaf.view.setColumnPreferences(next.columnLayout);
+      }
+    });
     return this.settingsWrite;
   }
-  async saveSettings() {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
-      leaf.view.setDataScope(this.settings);
-      leaf.view.setColumnPreferences(this.settings.columnLayout);
-      leaf.view.setTemplatePaths(this.settings.templatePaths);
-    }
-    await this.writeSettings();
-  }
   async saveColumnPreferences(value) {
-    this.settings.columnLayout = normalizeColumnPreferences(value);
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) leaf.view.setColumnPreferences(this.settings.columnLayout);
-    await this.writeSettings();
+    const preferences = normalizeColumnPreferences(value);
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) leaf.view.setColumnPreferences(preferences);
+    await this.saveSettings({ columnLayout: preferences });
   }
   async withView(action) {
     await this.activate();

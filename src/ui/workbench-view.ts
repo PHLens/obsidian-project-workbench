@@ -124,7 +124,13 @@ export class ResearchWorkbenchView extends ItemView {
     this.columnPreferences = normalizeColumnPreferences(value);
     this.columnController?.update(this.columnPreferences);
   }
-  setTemplatePaths(value: Partial<TemplatePaths>): void { this.templatePaths = normalizeTemplatePaths(value); }
+  setTemplatePaths(value: Partial<TemplatePaths>): void {
+    const next = normalizeTemplatePaths(value);
+    const signature = (paths: TemplatePaths) => JSON.stringify([...new Set(Object.values(paths).filter(path => path && isPathInDirectories(path, allDataDirectories(this.dataScope))))].sort());
+    const changed = signature(next) !== signature(this.templatePaths);
+    this.templatePaths = next;
+    if (changed && this.opened && !this.disposed) void this.refresh();
+  }
   private isTemplatePath(path: string): boolean { return Object.values(this.templatePaths).some((templatePath) => templatePath === path); }
   private requireDirectory(key: keyof WorkbenchDataScope): string {
     const directory = this.dataScope[key][0];

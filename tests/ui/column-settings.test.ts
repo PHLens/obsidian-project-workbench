@@ -35,8 +35,7 @@ describe('column settings persistence',()=>{
     const plugin=new ResearchWorkbenchPlugin(t.app,{} as PluginManifest);
     plugin.settings.projectDirectories=['Projects'];
     const first=plugin.saveColumnPreferences(normalizeColumnPreferences({leftWidth:240}));await flushUi();
-    plugin.settings.problemDirectories=['Questions'];
-    const second=plugin.saveColumnPreferences(normalizeColumnPreferences({leftWidth:260,rightCollapsed:true}));await flushUi();
+    const second=plugin.saveSettings({problemDirectories:['Questions'],columnLayout:normalizeColumnPreferences({leftWidth:260,rightCollapsed:true})});await flushUi();
     expect(io.writes).toHaveLength(1);
     io.complete.shift()!();await first;await flushUi();
     expect(io.writes).toHaveLength(2);io.complete.shift()!();await second;
