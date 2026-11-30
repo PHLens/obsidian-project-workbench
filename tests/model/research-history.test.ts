@@ -40,3 +40,8 @@ it('excludes inconsistent native IDs from parent selection and relationship vali
   expect(model.nodes[0].eligibleParent).toBe(false); expect(model.issues[0].message).toContain('不一致');
   expect(() => validateResearchParents(undefined, [{ path: inconsistent.path, entryId: 'wrong-id', blockId: inconsistent.blockId! }], [inconsistent])).toThrow();
 });
+it('resolves equivalent full-path and basename parents to one edge without a false cycle', () => {
+  const parent = record('round-1'), child = record('round-2', ['round-1']);
+  child.reasoning!.parents!.push({ ...child.reasoning!.parents![0], path: '2026-11-30.md' });
+  const model = buildResearchHistory([parent, child]); expect(model.edges).toHaveLength(1); expect(model.issues).toEqual([]);
+});

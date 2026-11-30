@@ -32,10 +32,11 @@ export function buildResearchHistory(input: ProjectSnapshot | ChangeSummary[]): 
   for (const node of nodes) for (const source of [node.record.path.replace(/\.md$/, ''), node.record.path.split('/').at(-1)!.replace(/\.md$/, '')]) {
     const key = source + '#' + node.record.blockId, list = lookup.get(key) ?? []; if (!list.includes(node)) list.push(node); lookup.set(key, list);
   }
-  const edges: ResearchHistoryEdge[] = [];
+  const edges: ResearchHistoryEdge[] = []; const relationships = new Set<string>();
   for (const node of nodes) for (const parent of node.record.reasoning?.parents ?? []) {
     const matches = lookup.get(normalizeLink(parent.path) + '#' + parent.blockId) ?? [];
     if (matches.length !== 1 || !matches[0].eligibleParent) { issues.push({ key: node.key, message: matches.length > 1 ? '承接记录标识不明确。' : '承接记录未找到或已离开配置范围。' }); continue; }
+    const relationship = JSON.stringify([matches[0].key, node.key]); if (relationships.has(relationship)) continue; relationships.add(relationship);
     edges.push({ from: matches[0].key, to: node.key, reason: node.record.reasoning?.linkReason || '承接理由待补' });
   }
   const children = new Map<string, string[]>(); for (const edge of edges) { const list = children.get(edge.from) ?? []; if (!list.includes(edge.to)) list.push(edge.to); children.set(edge.from, list); }

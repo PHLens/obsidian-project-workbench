@@ -370,7 +370,8 @@
 .rw-history-field h4 { margin:0 0 6px; font-size:13px; color:var(--rw-muted); }
 .rw-history-field p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; }
 .rw-history-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0; min-width:0; }
-.rw-history-tools select { max-width:100%; }
+.rw-history-tools > label { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:6px; min-width:0; max-width:100%; }
+.rw-history-tools select { min-width:0; max-width:100%; }
 .rw-history-layout { display:grid; grid-template-columns:minmax(0,1.35fr) minmax(240px,1fr); gap:20px; align-items:start; }
 .rw-history-graph-area { min-width:0; }
 .rw-history-viewport { overflow:auto; max-height:72vh; border:1px solid var(--rw-border); border-radius:12px; background:var(--rw-surface-muted); }

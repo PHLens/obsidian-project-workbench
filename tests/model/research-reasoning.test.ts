@@ -62,3 +62,10 @@ it('ignores validation marker examples in frontmatter and retains CRLF inside mu
   expect(readValidationPlan(saved).method).toBe('First line\nSecond line');
   expect(saved.replace(/\r\n/g, '')).not.toContain('\n');
 });
+
+it('keeps fenced, inline-code and commented parent examples out of explicit relationships', async () => {
+  const { readReasoning } = await import('../../src/model/research-reasoning');
+  const example = '[[Journal/2026-11-29#^wb-progress-example-one|Example]]';
+  const raw = '<!-- workbench-reasoning:round-one -->\n\n##### 承接记录\n\n```md\n- '+example+'\n```\n\n`'+example+'`\n\nText <!-- '+example+' -->\n\n<!--\n'+example+'\n-->\n\n- [[Journal/2026-11-28#^wb-progress-actual-one|Actual]]\n\n<!-- /workbench-reasoning:round-one -->';
+  expect(readReasoning(raw, 'round-one')?.reasoning.parents).toEqual([{ path: 'Journal/2026-11-28.md', entryId: 'actual-one', blockId: 'wb-progress-actual-one', title: 'Actual' }]);
+});

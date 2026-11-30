@@ -1,4 +1,4 @@
-import { nestMarkdownHeadings, normalizeMarkdownText as clean, ownedMarkdownBlock, readMarkdownFields } from './markdown-structure';
+import { scanMarkdownLines, nestMarkdownHeadings, normalizeMarkdownText as clean, ownedMarkdownBlock, readMarkdownFields } from './markdown-structure';
 
 export const RESEARCH_DECISIONS = { uncertain: '尚待判断', continue: '继续验证', revise: '修正判断', pause: '暂时搁置', stop: '停止路线' } as const;
 export type ResearchDecision = keyof typeof RESEARCH_DECISIONS;
@@ -40,7 +40,8 @@ export function readReasoning(raw: string, id: string) {
   for (const [key] of REASONING_FIELDS) if (values[key]) result[key] = values[key];
   const decision = Object.entries(RESEARCH_DECISIONS).find(([key, label]) => values.decision === key || values.decision === label)?.[0];
   if (decision && decision !== 'uncertain') result.decision = decision as ResearchDecision;
-  const parents = [...(values.parents ?? '').matchAll(/\[\[([^\]\r\n]+)#\^([A-Za-z0-9-]+)(?:\|([^\]\r\n]+))?\]\]/g)].map(match => ({ path: match[1].endsWith('.md') ? match[1] : match[1] + '.md', entryId: match[2].startsWith('wb-progress-') ? match[2].slice(12) : match[2], blockId: match[2], title: match[3] }));
+  const parentText = scanMarkdownLines(values.parents ?? '', false).filter(row => row.plain).map(row => row.text).join('\n').replace(/<!--[\s\S]*?(?:-->|$)/g, '').replace(/(`+)[\s\S]*?\1/g, '');
+  const parents = [...parentText.matchAll(/\[\[([^\]\r\n]+)#\^([A-Za-z0-9-]+)(?:\|([^\]\r\n]+))?\]\]/g)].map(match => ({ path: match[1].endsWith('.md') ? match[1] : match[1] + '.md', entryId: match[2].startsWith('wb-progress-') ? match[2].slice(12) : match[2], blockId: match[2], title: match[3] }));
   if (parents.length) result.parents = parents;
   return { ...block, reasoning: normalizeReasoning(result) };
 }

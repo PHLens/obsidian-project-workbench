@@ -15,6 +15,14 @@ export function renderResearchHistoryPanel(container: HTMLElement, snapshot: Pro
   const model = buildResearchHistory(snapshot), byKey = new Map(model.nodes.map(node => [node.key, node]));
   const field = (parent: HTMLElement, label: string, value?: string) => { const section = parent.createEl('section', { cls: 'rw-history-field' }); section.createEl('h4', { text: label }); section.createEl('p', { cls: value ? '' : 'rw-muted', text: value || '待补充' }); };
   const draw = () => {
+    const active = panel.ownerDocument.activeElement as HTMLElement | null;
+    const focused = active && panel.contains(active) ? active.dataset.historyControl : undefined;
+    const restoreFocus = () => {
+      if (!focused) return;
+      const control = panel.querySelector<HTMLButtonElement | HTMLSelectElement>('[data-history-control="' + focused + '"]');
+      if (control && !control.disabled) control.focus({ preventScroll: true });
+      else panel.querySelector<HTMLButtonElement>('[data-record-key][aria-pressed=true]')?.focus({ preventScroll: true });
+    };
     graph?.dispose(); panel.empty();
     const head = panel.createDiv({ cls: 'rw-section-head' }); head.createEl('h2', { text: '研究历程' });
     head.createEl('button', { cls: 'rw-button rw-primary', text: '＋ 记录进展' }).onclick = () => actions.recordProgress?.();
@@ -22,18 +30,18 @@ export function renderResearchHistoryPanel(container: HTMLElement, snapshot: Pro
     if (snapshot.project.goal) field(anchor, '项目目标', snapshot.project.goal);
     anchor.createEl('button', { cls: 'rw-link-button', text: '编辑研究方向' }).onclick = () => actions.editResearchAnchor?.();
     panel.createEl('p', { cls: 'rw-panel-lead', text: '每个节点是一轮研究记录；箭头只表示明确记录的承接关系。按日期排列不代表因果。' });
-    const tools = panel.createDiv({ cls: 'rw-history-tools' }); const filterLabel = tools.createEl('label', { text: '问题 ' }); const filter = filterLabel.createEl('select'); filter.setAttribute('aria-label', '按问题查看历程');
+    const tools = panel.createDiv({ cls: 'rw-history-tools' }); const filterLabel = tools.createEl('label', { text: '问题 ' }); const filter = filterLabel.createEl('select'); filter.setAttribute('aria-label', '按问题查看历程'); filter.dataset.historyControl = 'problem-filter';
     filter.createEl('option', { value: '', text: '全部问题' }); snapshot.problems.forEach(problem => filter.createEl('option', { value: problem.path, text: problem.title })); filter.value = state.problemPath ?? '';
     filter.onchange = () => { update({ problemPath: filter.value, page: 0, selectedKey: undefined }); draw(); };
     if (state.problemPath) tools.createEl('button', { cls: 'rw-button', text: '编辑验证计划' }).onclick = () => actions.editValidationPlan?.(state.problemPath!);
-    for (const [mode, label] of [['graph', '图谱'], ['list', '列表']] as const) { const button = tools.createEl('button', { cls: 'rw-button', text: label }); button.setAttribute('aria-pressed', String((state.mode ?? 'graph') === mode)); button.onclick = () => { update({ mode }); draw(); }; }
-    for (const [text, change] of [['缩小', -0.1], ['放大', 0.1]] as const) tools.createEl('button', { cls: 'rw-button', text }).onclick = () => { update({ zoom: Math.round(Math.max(0.8, Math.min(1.5, (state.zoom ?? 1) + change)) * 10) / 10 }); draw(); };
+    for (const [mode, label] of [['graph', '图谱'], ['list', '列表']] as const) { const button = tools.createEl('button', { cls: 'rw-button', text: label }); button.dataset.historyControl = 'mode-' + mode; button.setAttribute('aria-pressed', String((state.mode ?? 'graph') === mode)); button.onclick = () => { update({ mode }); draw(); }; }
+    for (const [text, change] of [['缩小', -0.1], ['放大', 0.1]] as const) { const button = tools.createEl('button', { cls: 'rw-button', text }); button.dataset.historyControl = change < 0 ? 'zoom-out' : 'zoom-in'; button.onclick = () => { update({ zoom: Math.round(Math.max(0.8, Math.min(1.5, (state.zoom ?? 1) + change)) * 10) / 10 }); draw(); }; }
     tools.createSpan({ cls: 'rw-muted', text: Math.round((state.zoom ?? 1) * 100) + '%' });
     const filtered = state.problemPath ? { ...model, nodes: model.nodes.filter(node => node.record.problemPaths?.includes(state.problemPath!)) } : model;
     const page = researchHistoryPage(filtered, state.page ?? 0); update({ page: page.page });
     const paging = panel.createDiv({ cls: 'rw-history-tools' }); paging.createSpan({ cls: 'rw-muted', text: `${filtered.nodes.length} 轮 · 第 ${page.page + 1} / ${page.totalPages} 页 · 每页最多 40 轮` });
-    for (const [text, value, disabled] of [['较新记录', page.page - 1, page.page === 0], ['较早记录', page.page + 1, page.page === page.totalPages - 1]] as const) { const button = paging.createEl('button', { cls: 'rw-button', text }); button.disabled = disabled; button.onclick = () => { update({ page: value, selectedKey: undefined }); draw(); }; }
-    if (!page.nodes.length) { panel.createEl('p', { cls: 'rw-muted', text: '尚无关联记录。记录进展后可在这里串联研究判断与证据。' }); return; }
+    for (const [text, value, disabled] of [['较新记录', page.page - 1, page.page === 0], ['较早记录', page.page + 1, page.page === page.totalPages - 1]] as const) { const button = paging.createEl('button', { cls: 'rw-button', text }); button.dataset.historyControl = text === '较新记录' ? 'newer-page' : 'older-page'; button.disabled = disabled; button.onclick = () => { update({ page: value, selectedKey: undefined }); draw(); }; }
+    if (!page.nodes.length) { panel.createEl('p', { cls: 'rw-muted', text: '尚无关联记录。记录进展后可在这里串联研究判断与证据。' }); restoreFocus(); return; }
     const selected = page.nodes.find(node => node.key === state.selectedKey) ?? page.nodes.at(-1)!; update({ selectedKey: selected.key });
     if (model.issues.length) { const issues = panel.createEl('details', { cls: 'rw-history-issues' }); issues.createEl('summary', { text: `${model.issues.length} 项原文关系需要检查` }); model.issues.forEach(issue => issues.createEl('p', { text: issue.message })); }
     const layout = panel.createDiv({ cls: 'rw-history-layout' }); const graphArea = layout.createDiv({ cls: 'rw-history-graph-area' }); const detail = layout.createDiv({ cls: 'rw-history-details' }); detail.setAttribute('aria-live', 'polite');
@@ -65,7 +73,7 @@ export function renderResearchHistoryPanel(container: HTMLElement, snapshot: Pro
       if (!node.eligibleParent) detail.createEl('p', { cls: 'rw-muted', text: '请先补充推理，为旧记录建立稳定标识。' });
       for (const path of record.problemPaths ?? []) { const problem = snapshot.problems.find(problem => problem.path === path); const row = detail.createDiv({ cls: 'rw-history-tools' }); row.createEl('button', { cls: 'rw-link-button', text: problem?.title ?? path }).onclick = () => actions.openTask?.(path); row.createEl('button', { cls: 'rw-link-button', text: '验证计划' }).onclick = () => actions.editValidationPlan?.(path); }
     };
-    graph = renderResearchGraph(graphArea, model, page.nodes, selected.key, state.zoom ?? 1, state.mode ?? 'graph', key => { const node = byKey.get(key); if (node) show(node); }); show(selected);
+    graph = renderResearchGraph(graphArea, model, page.nodes, selected.key, state.zoom ?? 1, state.mode ?? 'graph', key => { const node = byKey.get(key); if (node) show(node); }); show(selected); restoreFocus();
   };
   draw(); return () => { graph?.dispose(); };
 }

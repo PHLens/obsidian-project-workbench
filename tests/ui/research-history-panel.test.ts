@@ -32,3 +32,9 @@ it('restores history navigation state safely', () => {
   const restored = restoreWorkbenchLocation({ panel: 'history', history: { selectedKey: 'key', page: 3, zoom: 1.2, mode: 'list', problemPath: 'Problems/Q.md' } }, { state: { ...DEFAULT_WORKBENCH_STATE, projectPath: 'Projects/P.md' }, scrollTop: 0 });
   expect(restored.state.panel).toBe('history'); expect(restored.state.history).toMatchObject({ selectedKey: 'key', page: 3, zoom: 1.2, mode: 'list' });
 });
+it('retains toolbar keyboard focus through repeated zoom and mode changes', () => {
+  const { root } = setupDom(); const dispose = renderResearchHistoryPanel(root, snapshot([record(1),record(2)]), {}, {});
+  button('放大').focus(); button('放大').click(); expect(document.activeElement?.textContent).toBe('放大');
+  button('放大').click(); expect(document.activeElement?.textContent).toBe('放大');
+  button('列表').focus(); button('列表').click(); expect(document.activeElement?.textContent).toBe('列表'); dispose();
+});

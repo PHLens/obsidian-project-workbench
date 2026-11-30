@@ -42,8 +42,14 @@ export function renderResearchGraph(container: HTMLElement, model: ResearchHisto
   };
   const schedule = () => { if (!disposed && frame === undefined) { const request = canvas.ownerDocument.defaultView?.requestAnimationFrame; if (request) frame = request.call(canvas.ownerDocument.defaultView, draw); else draw(); } };
   const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(schedule); observer?.observe(canvas); buttons.forEach(button => observer?.observe(button)); schedule();
+  const reveal = (key: string) => {
+    const button = buttons.get(key); if (!button) return;
+    const top = button.offsetTop, left = button.offsetLeft;
+    if (top < viewport.scrollTop || top + button.offsetHeight > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = Math.max(0, top - (viewport.clientHeight - button.offsetHeight) / 2);
+    if (left < viewport.scrollLeft || left + button.offsetWidth > viewport.scrollLeft + viewport.clientWidth) viewport.scrollLeft = Math.max(0, left - (viewport.clientWidth - button.offsetWidth) / 2);
+  };
   return {
-    select: key => { current = key; buttons.forEach((button, id) => button.setAttribute('aria-pressed', String(id === key))); schedule(); },
+    select: key => { current = key; buttons.forEach((button, id) => button.setAttribute('aria-pressed', String(id === key))); reveal(key); schedule(); },
     dispose: () => { disposed = true; observer?.disconnect(); if (frame !== undefined) canvas.ownerDocument.defaultView?.cancelAnimationFrame(frame); },
   };
 }
