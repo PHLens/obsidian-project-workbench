@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import { interactiveVault } from './interactive-vault';
+import { parseNote } from '../../src/model/frontmatter';
 
 export function progressVault(initial: Record<string, string> = {}, configuration: unknown = { folder: 'Journal', format: 'YYYY-MM-DD', template: '' }) {
   const folders = new Set(['Journal', 'Templates', 'Projects', 'Problems']);
@@ -17,5 +18,6 @@ export function progressVault(initial: Record<string, string> = {}, configuratio
     getAbstractFileByPath: (path: string) => test.files.get(path) ?? (folders.has(path) ? { path, children: [] } : null),
     delete: vi.fn(async (file: { path: string }) => { test.files.delete(file.path); test.contents.delete(file.path); }),
   });
+  test.app.metadataCache.getFileCache = file => ({ frontmatter: parseNote({ path: file.path, content: test.contents.get(file.path) ?? '' }).frontmatter }) as never;
   return { ...test, config, folders };
 }

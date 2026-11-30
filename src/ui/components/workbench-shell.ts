@@ -39,6 +39,7 @@ export interface WorkbenchActions {
   openTask: (path: string) => void;
   editTask: (path: string) => void;
   associateProblem: () => void;
+  recordProgress: (context?: CaptureContext) => void;
   recordIdea: (context?: CaptureContext) => void;
   addExistingNote: (context?: CaptureContext) => void;
   openGoals: () => void;
@@ -120,7 +121,7 @@ function renderWorkbenchContents(container: HTMLElement, context: WorkbenchRende
   if (context.state.panel === 'goals') {
     renderGoalsPanel(main, snapshot, actions.editGoals, (field, anchor) => actions.editProperty(snapshot.project.path, 'project', field, anchor)); return root;
   }
-  if (context.state.panel === 'records') { renderRecordsPanel(main, snapshot, actions.openRecord); return root; }
+  if (context.state.panel === 'records') { renderRecordsPanel(main, snapshot, actions.openRecord, () => actions.recordProgress()); return root; }
   if (context.state.panel === 'project-note') { renderProjectNotePanel(main, snapshot, () => actions.openTask(snapshot.project.path)); return root; }
   const header = main.createDiv({ cls: 'rw-project-header' }); header.createDiv({ cls: 'rw-project-kicker', text: '研究项目' });
   const titleLine = header.createDiv({ cls: 'rw-project-title-line' }); const mark = titleLine.createSpan({ cls: 'rw-project-mark' }); renderIcon(mark, 'network');

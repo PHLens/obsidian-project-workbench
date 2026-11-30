@@ -27,10 +27,12 @@ import { readNextSteps } from '../model/next-steps';
 import { normalizeTemplatePaths, type TemplatePaths } from './template-renderer';
 import { CAPTURE_KINDS, captureDestinations, effectiveInputDirectories, normalizeCaptureDirectories, type CaptureDirectories } from '../model/capture-directories';
 import { WorkbenchNavigation, restoreWorkbenchLocation, type WorkbenchLocation } from './workbench-navigation';
+import type { ProgressCaptureOptions } from './progress-controller';
+import type { ProgressSaveResult } from './progress-writes';
 import { parseProgressEntries } from '../model/progress-markdown';
 import { setProjectProblemFocus } from './project-focus-writes';
 
-interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; progressHeading?: string; save?: (value: ColumnPreferences) => void | Promise<void>; }
+interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; progressHeading?: string; progressTemplatePath?: string; recordResearch?: (options: ProgressCaptureOptions) => Promise<ProgressSaveResult | null>; save?: (value: ColumnPreferences) => void | Promise<void>; }
 type WorkbenchScopeSettings = Partial<WorkbenchDataScope> & { captureDirectories?: Partial<CaptureDirectories> };
 
 export const VIEW_TYPE_RESEARCH_WORKBENCH = 'research-workbench';
@@ -41,6 +43,7 @@ export class ResearchWorkbenchView extends ItemView {
   private columnPreferences: ColumnPreferences;
   private templatePaths: TemplatePaths;
   private progressHeading = 'Research';
+  private progressTemplatePath = '';
   private columnController?: ColumnLayoutController;
   private columnRoot?: HTMLElement;
   private snapshot: ProjectSnapshot | null = null;
@@ -69,7 +72,7 @@ export class ResearchWorkbenchView extends ItemView {
     super(leaf); this.workbenchLeaf = leaf;
     this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories); this.inputFallback = dataScope.inputDirectories ?? [];
     this.dataScope = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
-    this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences); this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths); this.progressHeading = columnStorage.progressHeading ?? 'Research';
+    this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences); this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths); this.progressHeading = columnStorage.progressHeading ?? 'Research'; this.progressTemplatePath = columnStorage.progressTemplatePath ?? '';
   }
   getViewType(): string { return VIEW_TYPE_RESEARCH_WORKBENCH; }
   getDisplayText(): string { return 'Project Workbench'; }
@@ -159,7 +162,14 @@ export class ResearchWorkbenchView extends ItemView {
     if (changed && this.opened && !this.disposed) void this.refresh();
   }
   setProgressHeading(value: string): void { if (value === this.progressHeading) return; this.progressHeading = value; this.rebuildCachedSnapshot(); this.renderCurrent(); }
-  private isTemplatePath(path: string): boolean { return Object.values(this.templatePaths).some((templatePath) => templatePath === path); }
+  setProgressTemplatePath(path: string): void {
+    if (path === this.progressTemplatePath) return;
+    const changed = [path, this.progressTemplatePath].some(value => value && isPathInDirectories(value, allDataDirectories(this.dataScope)));
+    this.progressTemplatePath = path; if (changed && this.opened && !this.disposed) void this.refresh();
+  }
+  getProgressContext(): CaptureContext { const focused = this.snapshot?.problems.filter(problem => problem.focus) ?? []; return { projectPath: this.projectPath || undefined, problemPath: focused.length === 1 ? focused[0].path : undefined }; }
+  async refreshProgressRecord(path: string): Promise<void> { await this.refreshAffected(path); }
+  private isTemplatePath(path: string): boolean { return path === this.progressTemplatePath || Object.values(this.templatePaths).some((templatePath) => templatePath === path); }
   private requireDirectory(key: keyof WorkbenchDataScope): string {
     const directory = this.dataScope[key][0];
     const labels: Record<keyof WorkbenchDataScope, string> = { projectDirectories: '项目', problemDirectories: '问题', taskDirectories: '任务', inputDirectories: '待讨论输入', recordDirectories: '进展记录' };
@@ -244,6 +254,10 @@ export class ResearchWorkbenchView extends ItemView {
       openProjectNote: () => this.navigate({ panel: 'project-note' }),
       openProblem: (problem) => void this.openFile(problem.path), createProject: () => void this.openProjectWizard(), createProblem: () => void this.createProblem(), createTask: () => void this.createTask(),
       projectContextMenu: (path, event) => this.showProjectContextMenu(path, event), openTask: (path) => void this.openFile(path), editTask: (path) => void this.editTask(path), associateProblem: () => void this.associateProblem(),
+      recordProgress: context => {
+        if (!this.columnStorage.recordResearch) { new Notice('记录进展功能尚未初始化，请重新加载插件。'); return; }
+        void this.columnStorage.recordResearch(this.captureContext(context)).catch(error => new Notice(String(error)));
+      },
       recordIdea: (context) => void this.openCapture('new', this.captureContext(context)), addExistingNote: (context) => void this.openCapture('reference', this.captureContext(context)),
       openGoals: () => this.navigate({ panel: 'goals' }), editGoals: () => void this.editGoals(), openRecords: () => this.navigate({ panel: 'records' }), openRecord: record => void this.openProgressSource(record).catch(error => new Notice(String(error))),
       openPendingInbox: () => void this.openGlobalInbox(),

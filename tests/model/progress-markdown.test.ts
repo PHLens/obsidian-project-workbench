@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { appendProgressRecord, parseProgressEntries, type ProgressDraft } from '../../src/model/progress-markdown';
+import { appendProgressRecord, parseProgressEntries, insertOptionalProgressSection, cleanOptionalProgressSections, type ProgressDraft } from '../../src/model/progress-markdown';
 
 const draft: ProgressDraft = { id: 'entry-one', date: '2026-11-30', time: '14:30', title: 'Baseline result', body: 'Measured the baseline.\n\n- Compare two layouts', project: { path: 'Projects/P.md', title: 'Project P' }, problem: { path: 'Problems/Q.md', title: 'Question Q' } };
 const file = (content: string, path = 'Journal/2026-11-30.md') => ({ path, content });
 const original = '# Today\n\n## Memos\n\nKeep me.\n\n## Research\n\n[＋ Record Research](obsidian://quickadd?choice=Record%20Research)\n\n> [!note]- Investment\n> Keep investment.\n\n---\n### Reference\n\nKeep references.\n';
 
 describe('portable research progress Markdown', () => {
+  it('inserts optional sections once while retaining fenced examples and removing only empty optional headings', () => {
+    const body = 'An observation.\n\n```md\n#### Questions\n```';
+    const inserted = insertOptionalProgressSection(body, 'Questions');
+    expect(insertOptionalProgressSection(inserted.body, 'Questions').body).toBe(inserted.body);
+    expect(cleanOptionalProgressSections(inserted.body)).toBe(body);
+    expect(cleanOptionalProgressSections(inserted.body + 'What should be measured?')).toContain('What should be measured?');
+  });
   it('groups same-problem records and gives same-minute entries distinct source headings', () => {
     const first = appendProgressRecord(original, draft, 'Research');
     const second = appendProgressRecord(first.content, { ...draft, id: 'entry-two', body: 'Second observation.' }, 'Research');

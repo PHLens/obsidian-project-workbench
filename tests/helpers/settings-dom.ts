@@ -1,5 +1,5 @@
-import { Modal, ItemView, TFile, Notice, Menu, ConfirmationModal } from './obsidian-dom';
-export { Modal, ItemView, TFile, Notice, Menu, ConfirmationModal };
+import { Modal, ItemView, TFile, Notice, Menu, ConfirmationModal, moment } from './obsidian-dom';
+export { Modal, ItemView, TFile, Notice, Menu, ConfirmationModal, moment };
 export class PluginSettingTab { containerEl = document.createElement('div'); }
 export class Setting {
   private readonly element: HTMLElement;

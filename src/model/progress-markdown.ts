@@ -171,3 +171,19 @@ export function appendProgressRecord(raw: string, draft: ProgressDraft, section 
   if (!parsed) throw new Error('无法定位新记录，未保存。');
   return { content, entry: parsed };
 }
+
+export function insertOptionalProgressSection(body: string, label: 'Questions' | 'Next Steps'): { body: string; cursor: number } {
+  const existing = lines(body).find(row => { const match = heading(row); return match?.[1].length === 4 && headingText(match) === label; });
+  if (existing) return { body, cursor: existing.end };
+  const prefix = body.trim() ? body + (body.endsWith('\n\n') ? '' : body.endsWith('\n') ? '\n' : '\n\n') : '';
+  const result = prefix + '#### ' + label + '\n\n'; return { body: result, cursor: result.length };
+}
+export function cleanOptionalProgressSections(body: string): string {
+  const rows = lines(body);
+  return clean(rows.filter((row, index) => {
+    const match = heading(row);
+    if (!match || match[1].length !== 4 || !['Questions', 'Next Steps'].includes(headingText(match))) return true;
+    for (const next of rows.slice(index + 1)) { const boundary = heading(next); if (boundary && boundary[1].length <= 4) break; if (next.text.trim()) return true; }
+    return false;
+  }).map(row => row.raw).join(''));
+}
