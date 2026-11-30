@@ -95,8 +95,8 @@
 - [x] Run `npm run check`, fixture consistency checks, `git diff --check`, and a privacy scan of tracked changes; all must pass.
 - [x] Obtain a fresh read-only whole-branch review; resolve actionable findings and rerun affected checks.
 - [x] Inspect wide/narrow controls with long directory paths; ensure labels and destination selectors remain readable.
-- [ ] Back up only the target plugin runtime files outside the Vault. Hash all other plugin/config files before and after copying `main.js`, `manifest.json`, and `styles.css` into both authorized configurations.
-- [ ] Confirm both copies match the verified build and all protected hashes remain identical. Report local installation and any limits of live verification.
+- [x] Back up only the target plugin runtime files outside the Vault. Hash all other plugin/config files before and after copying `main.js`, `manifest.json`, and `styles.css` into both authorized configurations.
+- [x] Confirm both copies match the verified build and all protected hashes remain identical. Report local installation and any limits of live verification.
 
 ## Execution
 
