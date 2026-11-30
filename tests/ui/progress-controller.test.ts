@@ -81,3 +81,30 @@ describe('shared native progress capture', () => {
     cancel(); await pending;
   });
 });
+
+it('snapshots the currently selected problem plan at save and preserves explicit overrides', async () => {
+  const { writeValidationPlan } = await import('../../src/model/validation-plan');
+  const test = start({ 'Problems/Q.md': writeValidationPlan(question, { claim: 'Plan Q', method: 'Method Q' }), 'Problems/R.md': writeValidationPlan(question, { claim: 'Plan R', method: 'Method R' }) });
+  const pending = test.controller.recordResearch({ projectPath: 'Projects/P.md', problemPath: 'Problems/Q.md', initialBody: 'Observed' }); await flushUi();
+  field<HTMLSelectElement>('problem').value = 'Problems/R.md'; field<HTMLSelectElement>('problem').dispatchEvent(new window.Event('change'));
+  field<HTMLTextAreaElement>('why').value = 'Explicit reason';
+  await test.app.vault.modify(test.files.get('Problems/R.md')! as never, writeValidationPlan(question, { claim: 'Current R', method: 'Updated method' }));
+  save(); const result = await pending;
+  expect(result?.entry.reasoning).toMatchObject({ claim: 'Current R', method: 'Updated method', why: 'Explicit reason' });
+  expect(result?.entry.planSource).toBe('Problems/R.md'); expect(result?.entry.reasoningOrigin).toBe('capture');
+});
+it('keeps parent lookup lazy and continues an explicitly selected record', async () => {
+  const { appendProgressRecord } = await import('../../src/model/progress-markdown');
+  const original = appendProgressRecord('## Research\n', { id: 'parent-one', title: 'Parent', date: '2026-11-29', time: '10:00', body: 'Result', project: { path: 'Projects/P.md', title: 'P' } }).content;
+  const test = start({ 'Journal/2026-11-29.md': original });
+  const pending = test.controller.recordResearch({ projectPath: 'Projects/P.md', initialBody: 'Follow up', initialReasoning: { parents: [{ path: 'Journal/2026-11-29.md', entryId: 'parent-one', blockId: 'wb-progress-parent-one', title: 'Parent' }] } }); await flushUi();
+  expect(test.read.mock.calls.some(([file]) => file.path === 'Journal/2026-11-29.md')).toBe(false);
+  field<HTMLTextAreaElement>('body').value = 'Follow up edited'; expect(test.read.mock.calls.some(([file]) => file.path === 'Journal/2026-11-29.md')).toBe(false);
+  save(); const result = await pending; expect(result?.entry.reasoning?.parents?.[0].entryId).toBe('parent-one');
+  expect(test.contents.get('Journal/2026-11-29.md')).toBe(original);
+});
+it('allows disabling plan inheritance without reading the selected problem body', async () => {
+  const test = start(); const pending = test.controller.recordResearch({ problemPath: 'Problems/Q.md', initialBody: 'Quick observation' }); await flushUi();
+  field<HTMLInputElement>('inheritPlan').checked = false; test.read.mockClear(); save(); const result = await pending;
+  expect(result?.entry.reasoning).toBeUndefined(); expect(test.read.mock.calls.some(([file]) => file.path === 'Problems/Q.md')).toBe(false);
+});

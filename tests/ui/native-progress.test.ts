@@ -38,12 +38,13 @@ describe('native Workbench research entry points', () => {
     expect(daily).toBeDefined(); expect(parseProgressEntries({ path: daily, content: test.contents.get(daily)! })[0].body).toBe('Saved through the native command');
     expect(test.leaves).toHaveLength(0); expect(test.openFile).not.toHaveBeenCalled();
   });
-  it('opens the same native form from a problem card and refreshes only the saved journal path', async () => {
+  it('opens the native form, reads the selected plan once and refreshes only the saved journal path', async () => {
     const test = await start(); const view = test.runtime.views.get(VIEW_TYPE_RESEARCH_WORKBENCH)!({ app: test.app } as unknown as WorkspaceLeaf); test.leaves.push({ view }); await view.onOpen(); test.read.mockClear();
     const record = view.contentEl.querySelector<HTMLButtonElement>('[data-action=record-progress]'); expect(record).not.toBeNull(); record!.click(); await flushUi();
     expect(document.querySelector<HTMLSelectElement>('.rw-progress-modal [name=problem]')?.value).toBe('Problems/Q.md'); body().value = 'A card observation'; save(); await flushUi(); await flushUi();
     const daily = [...test.contents.keys()].find(path => path.startsWith('Journal/'))!;
-    expect(test.read.mock.calls.every(([file]) => file.path === daily)).toBe(true);
+    expect(test.read.mock.calls.filter(([file]) => file.path === 'Problems/Q.md')).toHaveLength(1);
+    expect(test.read.mock.calls.every(([file]) => file.path === daily || file.path === 'Problems/Q.md')).toBe(true);
     view.contentEl.querySelector<HTMLButtonElement>('.rw-sidebar [aria-label="进展记录"]')!.click();
     expect(view.contentEl.querySelector('.rw-records-panel')?.textContent).toContain('A card observation');
     const add = Array.from(view.contentEl.querySelectorAll<HTMLButtonElement>('.rw-records-panel button')).find(button => button.textContent === '＋ 记录进展'); expect(add).toBeDefined();

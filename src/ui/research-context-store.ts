@@ -13,7 +13,7 @@ export function researchContextFromFiles(files: VaultFile[], settings: ResearchW
   for (const file of files) if (isPathInDirectories(file.path, scope.problemDirectories)) plans.set(file.path, readValidationPlan(file.content));
   const project = projectPath ? files.find(file => file.path === projectPath && parseNote(file).frontmatter.type === 'project') : undefined;
   const snapshot = project ? buildProjectSnapshot(files, project.path, { ...scope, progressHeading: settings.progressHeading, includeArchived: true }) : undefined;
-  return { records: snapshot?.records ?? (problemPath ? projectProgressRecords(files, '', [problemPath], { ...scope, progressHeading: settings.progressHeading }) : []), plans, snapshot };
+  return { records: snapshot?.records ?? projectProgressRecords(files, '', problemPath ? [problemPath] : [], { ...scope, progressHeading: settings.progressHeading, allRecords: !problemPath }), plans, snapshot };
 }
 export class ResearchContextStore {
   private readonly cache = new ScopedFileCache(); private readonly dirty = new Set<string>(); private refs: EventRef[] = []; private disposed = false; private loading?: Promise<VaultFile[]>;
@@ -33,5 +33,6 @@ export class ResearchContextStore {
     try { return await task; } finally { if (this.loading === task) this.loading = undefined; }
   }
   async load(projectPath?: string, problemPath?: string): Promise<ResearchContext> { return researchContextFromFiles(await this.files(), this.settings(), projectPath, problemPath); }
+  invalidate(path: string): void { this.dirty.add(path); }
   dispose(): void { this.disposed = true; this.refs.splice(0).forEach(ref => this.app.vault.offref?.(ref)); this.dirty.clear(); }
 }

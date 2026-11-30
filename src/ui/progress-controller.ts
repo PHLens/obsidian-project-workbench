@@ -5,9 +5,14 @@ import type { ProgressReference } from '../model/progress-markdown';
 import type { ResearchWorkbenchSettings } from './settings-model';
 import { dailyPlanKey, readDailyNoteConfiguration, resolveDailyNotePlan, type DailyNotePlan } from './daily-note-config';
 import { ProgressCaptureModal, type ProgressCandidates, type ProgressFormInput } from './modals/progress-capture-modal';
-import { saveProgressRecord, type ProgressSaveResult } from './progress-writes';
+import { readValidationPlan } from '../model/validation-plan';
+import { normalizeReasoning, type ResearchReasoning } from '../model/research-reasoning';
+import { validateResearchParents } from '../model/research-history';
+import type { ChangeSummary } from '../model/types';
+import { ResearchContextStore } from './research-context-store';
+import { serializeResearchWrite, saveProgressRecord, type ProgressSaveResult } from './progress-writes';
 
-export interface ProgressCaptureOptions { projectPath?: string; problemPath?: string; sourcePath?: string; initialBody?: string; }
+export interface ProgressCaptureOptions { projectPath?: string; problemPath?: string; sourcePath?: string; initialBody?: string; initialReasoning?: ResearchReasoning; }
 interface CaptureEntity extends ProgressReference { fields: Record<string, unknown>; kind: 'project' | 'problem'; }
 const asMessage = (value: unknown) => value instanceof Error ? value.message : String(value);
 function draftId(): string { return globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + '-' + Math.random().toString(36).slice(2); }
@@ -16,7 +21,8 @@ function sourceLink(reference: ProgressReference): string { return '[[' + refere
 export class ProgressController {
   private pending?: Promise<ProgressSaveResult | null>; private modal?: ProgressCaptureModal; private disposed = false;
   templatePath = '';
-  constructor(private readonly app: App, private readonly settings: () => ResearchWorkbenchSettings, private readonly afterSave: (result: ProgressSaveResult) => Promise<void> | void, private readonly clock: () => Date = () => new Date(), private readonly templateChanged: (path: string) => void = () => {}) {}
+  private readonly researchContext: ResearchContextStore;
+  constructor(private readonly app: App, private readonly settings: () => ResearchWorkbenchSettings, private readonly afterSave: (result: ProgressSaveResult) => Promise<void> | void, private readonly clock: () => Date = () => new Date(), private readonly templateChanged: (path: string) => void = () => {}, private readonly cachedRecords: (projectPath?: string, problemPath?: string) => ChangeSummary[] | undefined = () => undefined) { this.researchContext = new ResearchContextStore(app, settings, path => this.isTemplate(path)); }
   async initialize(): Promise<void> {
     try {
       const config = await readDailyNoteConfiguration(this.app);
@@ -72,7 +78,7 @@ export class ProgressController {
       const link = sourceLink({ path: source.path, title: source.basename });
       if (!body.includes(link)) body = body + '\n\n相关材料：' + link;
     }
-    return { title: '', body, projectPath, problemPath };
+    return { title: '', body, projectPath, problemPath, reasoning: options.initialReasoning };
   }
   recordResearch(options: ProgressCaptureOptions = {}): Promise<ProgressSaveResult | null> {
     if (this.pending) { this.modal?.focusBody(); return this.pending; }
@@ -89,6 +95,7 @@ export class ProgressController {
     if (this.disposed) return null;
     return new Promise(resolve => {
       this.modal = new ProgressCaptureModal(this.app, {
+        loadParents: async (project, problem) => this.cachedRecords(project, problem) ?? (await this.researchContext.load(project, problem)).records,
         initial, candidates: () => this.candidates(), destination: () => plan ? '保存到：' + plan.path + ' · ' + plan.time : configurationError,
         submit: async input => {
           if (this.disposed) throw new Error('记录功能已关闭，请重新加载 Workbench。');
@@ -97,7 +104,17 @@ export class ProgressController {
           const choices = this.candidates();
           const reference = (path: string | undefined, candidates: ProgressReference[], label: string) => { if (!path) return undefined; const selected = candidates.find(candidate => candidate.path === path); if (!selected) throw new Error(label + '已不在配置范围中，请重新选择或清空。'); return selected; };
           const project = reference(input.projectPath, choices.projects, '关联项目'), problem = reference(input.problemPath, choices.problems, '关联问题');
-          const result = await saveProgressRecord(this.app, current, { id, date: current.date, time: current.time, title: input.title, body: input.body, project, problem }, [...choices.projects, ...choices.problems]);
+          const result = await serializeResearchWrite(this.app, async () => {
+            let inherited = {};
+            if (input.inheritPlan && problem) {
+              const file = this.app.vault.getFileByPath(problem.path); if (!file) throw new Error('关联问题已不存在，请重新选择。');
+              inherited = readValidationPlan(await this.app.vault.read(file));
+            }
+            const reasoning = normalizeReasoning({ ...inherited, ...normalizeReasoning(input.reasoning) });
+            if (reasoning.parents?.length) validateResearchParents(undefined, reasoning.parents, (await this.researchContext.load()).records);
+            const result = await saveProgressRecord(this.app, current, { id, date: current.date, time: current.time, title: input.title, body: input.body, project, problem, reasoning, reasoningOrigin: 'capture', planSource: Object.keys(inherited).length ? problem?.path : undefined }, [...choices.projects, ...choices.problems]);
+            this.researchContext.invalidate(result.path); return result;
+          });
           if (!this.disposed) {
             try { await this.afterSave(result); } catch { new Notice('进展已保存；工作台刷新失败，请重新打开工作台查看。'); }
             this.savedNotice(result, options.sourcePath ?? '');
@@ -116,5 +133,5 @@ export class ProgressController {
     link.onclick = event => { event.preventDefault(); void this.app.workspace.openLinkText(result.path + '#^wb-progress-' + result.entry.id, source, false); };
     fragment.append(link); new Notice(fragment);
   }
-  dispose(): void { this.disposed = true; this.modal?.close(); }
+  dispose(): void { this.disposed = true; this.researchContext.dispose(); this.modal?.close(); }
 }

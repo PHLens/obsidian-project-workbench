@@ -4,7 +4,7 @@ import { resolveAssociationPath } from './inbox';
 import { parseProgressEntries } from './progress-markdown';
 import type { ChangeSummary, VaultFile } from './types';
 
-export type ProgressIndexOptions = Partial<Pick<WorkbenchDataScope, 'projectDirectories' | 'problemDirectories' | 'recordDirectories'>> & { progressHeading?: string };
+export type ProgressIndexOptions = Partial<Pick<WorkbenchDataScope, 'projectDirectories' | 'problemDirectories' | 'recordDirectories'>> & { progressHeading?: string; allRecords?: boolean };
 export function projectProgressRecords(files: VaultFile[], projectPath: string, problemPaths: string[], options: ProgressIndexOptions): ChangeSummary[] {
   const entities = parseNotes(files).filter(note => note.frontmatter.type === 'project'
     ? !options.projectDirectories || isPathInDirectories(note.path, options.projectDirectories)
@@ -22,7 +22,7 @@ export function projectProgressRecords(files: VaultFile[], projectPath: string, 
         const destination = types.get(path) === 'project' ? projectPaths : problems;
         if (!destination.includes(path)) destination.push(path);
       }
-      if (!projectPaths.includes(projectPath) && !problems.some(path => scope.has(path))) continue;
+      if (!options.allRecords && !projectPaths.includes(projectPath) && !problems.some(path => scope.has(path))) continue;
       const dateField = parseNote(file).frontmatter.date;
       const date = entry.date ?? (typeof dateField === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateField) ? dateField : undefined);
       if (!date) continue;
