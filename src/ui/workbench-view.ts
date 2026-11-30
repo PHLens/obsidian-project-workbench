@@ -1,5 +1,4 @@
-import { linkMatches } from '../model/types';
-import { ItemView, Notice, TFile, WorkspaceLeaf, Menu, ConfirmationModal, type EventRef } from 'obsidian';
+import { ItemView, Notice, TFile, WorkspaceLeaf, Menu, ConfirmationModal, type EventRef, type ViewStateResult } from 'obsidian';
 import { buildProjectIndex, buildProjectSnapshot, buildTimelineEvents } from '../model/project-snapshot';
 import { parseNote, parseNotes, primeParsedNotes, titleFor } from '../model/frontmatter';
 import { buildInboxIndex, resolveAssociationPath, stringLinks, type InboxEntry, type InboxStatus } from '../model/inbox';
@@ -26,12 +25,18 @@ import { allDataDirectories, isPathInDirectories, resolveDataScope, type Workben
 import { attachColumnLayout, normalizeColumnPreferences, type ColumnLayoutController, type ColumnPreferences } from './column-layout';
 import { readNextSteps } from '../model/next-steps';
 import { normalizeTemplatePaths, type TemplatePaths } from './template-renderer';
+import { CAPTURE_KINDS, captureDestinations, effectiveInputDirectories, normalizeCaptureDirectories, type CaptureDirectories } from '../model/capture-directories';
+import { WorkbenchNavigation, restoreWorkbenchLocation, type WorkbenchLocation } from './workbench-navigation';
+import { setProjectProblemFocus } from './project-focus-writes';
 
 interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; save?: (value: ColumnPreferences) => void | Promise<void>; }
+type WorkbenchScopeSettings = Partial<WorkbenchDataScope> & { captureDirectories?: Partial<CaptureDirectories> };
 
 export const VIEW_TYPE_RESEARCH_WORKBENCH = 'research-workbench';
 export class ResearchWorkbenchView extends ItemView {
   private dataScope: WorkbenchDataScope;
+  private captureDirectories: CaptureDirectories;
+  private inputFallback: string[];
   private columnPreferences: ColumnPreferences;
   private templatePaths: TemplatePaths;
   private columnController?: ColumnLayoutController;
@@ -54,14 +59,41 @@ export class ResearchWorkbenchView extends ItemView {
   private renderPending = false;
   private readonly eventDisposers: Array<() => void> = [];
   private readonly workbenchLeaf: WorkspaceLeaf;
+  navigation = true;
+  private readonly pageHistory = new WorkbenchNavigation();
   private projectPath = '';
   private state: WorkbenchViewState = { ...DEFAULT_WORKBENCH_STATE, projectPath: this.projectPath };
-  constructor(leaf: WorkspaceLeaf, dataScope: Partial<WorkbenchDataScope> = {}, private readonly columnStorage: ColumnStorage = {}) {
-    super(leaf); this.workbenchLeaf = leaf; this.dataScope = resolveDataScope(dataScope); this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences); this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
+  constructor(leaf: WorkspaceLeaf, dataScope: WorkbenchScopeSettings = {}, private readonly columnStorage: ColumnStorage = {}) {
+    super(leaf); this.workbenchLeaf = leaf;
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories); this.inputFallback = dataScope.inputDirectories ?? [];
+    this.dataScope = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
+    this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences); this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
   }
   getViewType(): string { return VIEW_TYPE_RESEARCH_WORKBENCH; }
   getDisplayText(): string { return 'Project Workbench'; }
   getIcon(): string { return 'layout-dashboard'; }
+  getState(): Record<string, unknown> { return { ...this.location().state, scrollTop: this.contentEl.scrollTop }; }
+  async setState(value: unknown, result: ViewStateResult): Promise<void> {
+    const current = this.location(); const next = restoreWorkbenchLocation(value, current);
+    if (JSON.stringify(current) === JSON.stringify(next)) { result.history = false; await super.setState(value, result); return; }
+    result.history = this.pageHistory.visit(current, next);
+    const rebuild = next.state.projectPath !== this.projectPath || next.state.includeArchived !== this.state.includeArchived;
+    this.closePropertyEditor?.();
+    if (this.queryRenderTimer !== undefined) clearTimeout(this.queryRenderTimer);
+    this.queryRenderTimer = undefined;
+    this.state = next.state; this.projectPath = next.state.projectPath;
+    if (rebuild) this.rebuildCachedSnapshot();
+    this.renderCurrent(); this.contentEl.scrollTop = next.scrollTop;
+    await super.setState(value, result);
+  }
+  private location(): WorkbenchLocation { return { state: JSON.parse(JSON.stringify(this.state)), scrollTop: this.contentEl.scrollTop }; }
+  private navigate(patch: Partial<WorkbenchViewState>): void { this.navigateTo({ state: { ...this.state, ...patch }, scrollTop: 0 }); }
+  private navigateTo(location?: WorkbenchLocation): void {
+    if (!location) return;
+    const state = { ...location.state, scrollTop: location.scrollTop };
+    const task = typeof this.workbenchLeaf.setViewState === 'function' ? this.workbenchLeaf.setViewState({ type: VIEW_TYPE_RESEARCH_WORKBENCH, state }) : this.setState(state, { history: false });
+    void task.catch(error => new Notice('无法切换工作台页面：' + String(error)));
+  }
   async onOpen(): Promise<void> {
     if (this.opened) return;
     this.opened = true; this.disposed = false; this.lifecycleVersion++;
@@ -106,16 +138,24 @@ export class ResearchWorkbenchView extends ItemView {
     if (this.queryRenderTimer !== undefined) clearTimeout(this.queryRenderTimer);
     this.queryRenderTimer = undefined;
   }
-  setDataScope(dataScope: Partial<WorkbenchDataScope>): void {
-    const next = resolveDataScope(dataScope);
-    if (JSON.stringify(next) === JSON.stringify(this.dataScope)) return;
-    this.dataScope = next; void this.refresh();
+  setDataScope(dataScope: WorkbenchScopeSettings): void {
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories); this.inputFallback = dataScope.inputDirectories ?? [];
+    const next = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
+    const signature = (scope: WorkbenchDataScope) => JSON.stringify(Object.entries(scope).map(([key, roots]) => [key, [...roots].sort()]));
+    const changed = signature(next) !== signature(this.dataScope);
+    this.dataScope = next; if (changed) void this.refresh();
   }
   setColumnPreferences(value: ColumnPreferences): void {
     this.columnPreferences = normalizeColumnPreferences(value);
     this.columnController?.update(this.columnPreferences);
   }
-  setTemplatePaths(value: Partial<TemplatePaths>): void { this.templatePaths = normalizeTemplatePaths(value); }
+  setTemplatePaths(value: Partial<TemplatePaths>): void {
+    const next = normalizeTemplatePaths(value);
+    const signature = (paths: TemplatePaths) => JSON.stringify([...new Set(Object.values(paths).filter(path => path && isPathInDirectories(path, allDataDirectories(this.dataScope))))].sort());
+    const changed = signature(next) !== signature(this.templatePaths);
+    this.templatePaths = next;
+    if (changed && this.opened && !this.disposed) void this.refresh();
+  }
   private isTemplatePath(path: string): boolean { return Object.values(this.templatePaths).some((templatePath) => templatePath === path); }
   private requireDirectory(key: keyof WorkbenchDataScope): string {
     const directory = this.dataScope[key][0];
@@ -182,10 +222,12 @@ export class ResearchWorkbenchView extends ItemView {
   }
   private actions(): WorkbenchActions {
     return {
-      selectProject: (path) => { if (path !== this.projectPath) this.state.expandedNextSteps = []; this.projectPath = path; this.state.projectPath = path; this.rebuildCachedSnapshot(); this.renderCurrent(); },
+      goHome: () => this.navigate({ panel: 'workspace', query: '', inboxAssociation: null }),
+      goBack: () => this.navigateTo(this.pageHistory.back()), goForward: () => this.navigateTo(this.pageHistory.forward()),
+      selectProject: (path) => this.navigate({ projectPath: path, panel: 'workspace', query: '', inboxAssociation: null, expandedNextSteps: path === this.projectPath ? this.state.expandedNextSteps : [] }),
       setNextStepsExpanded: (path, expanded) => { this.state.expandedNextSteps = expanded ? [...new Set([...this.state.expandedNextSteps, path])] : this.state.expandedNextSteps.filter(value => value !== path); },
       openNextSteps: problem => { void this.openNextSteps(problem.path).catch(error => new Notice(String(error))); },
-      selectPanel: (panel) => { if (panel === 'inbox') { void this.openGlobalInbox(); return; } this.state.panel = panel; this.renderCurrent(); },
+      selectPanel: (panel) => { if (panel === 'inbox') { void this.openGlobalInbox(); return; } this.navigate({ panel }); },
       setProblemFilter: (filter) => { this.state.problemFilter = filter; this.renderCurrent(); },
       setQuery: (query) => { this.state.query = query; if (this.queryRenderTimer !== undefined) clearTimeout(this.queryRenderTimer); this.queryRenderTimer = setTimeout(() => { this.queryRenderTimer = undefined; this.renderCurrent(); }, 40); },
       setFilters: (filters) => {
@@ -196,11 +238,11 @@ export class ResearchWorkbenchView extends ItemView {
         this.renderCurrent();
       },
       toggleFullText: (value) => { this.state.fullText = value; this.renderCurrent(); },
-      openProjectNote: () => { this.state.panel = 'project-note'; this.renderCurrent(); },
+      openProjectNote: () => this.navigate({ panel: 'project-note' }),
       openProblem: (problem) => void this.openFile(problem.path), createProject: () => void this.openProjectWizard(), createProblem: () => void this.createProblem(), createTask: () => void this.createTask(),
       projectContextMenu: (path, event) => this.showProjectContextMenu(path, event), openTask: (path) => void this.openFile(path), editTask: (path) => void this.editTask(path), associateProblem: () => void this.associateProblem(),
       recordIdea: (context) => void this.openCapture('new', this.captureContext(context)), addExistingNote: (context) => void this.openCapture('reference', this.captureContext(context)),
-      openGoals: () => { this.state.panel = 'goals'; this.renderCurrent(); }, editGoals: () => void this.editGoals(), openRecords: () => { this.state.panel = 'records'; this.renderCurrent(); },
+      openGoals: () => this.navigate({ panel: 'goals' }), editGoals: () => void this.editGoals(), openRecords: () => this.navigate({ panel: 'records' }),
       openPendingInbox: () => void this.openGlobalInbox(),
       openInbox: () => this.viewMaterial('project', this.projectPath), archive: (path) => void this.archive(path), edit: (path) => void this.editProblem(path),
       editProperty: (path, entity, field, anchor) => void this.editInlineProperty(path, entity, field, anchor).catch((error) => new Notice(String(error))),
@@ -208,10 +250,10 @@ export class ResearchWorkbenchView extends ItemView {
       transitionPending: (input, status) => void this.transitionPending(input.path, status), openSource: (entry) => this.openSource(entry),
       editInputAssociations: (entry) => void this.editInputAssociations(entry).catch((error) => new Notice(String(error))), viewMaterial: (kind, path) => this.viewMaterial(kind, path),
       setInboxView: (view) => { this.state.inboxView = view; this.renderCurrent(); }, setInboxKind: (kind) => { this.state.inboxKind = kind; this.renderCurrent(); },
-      clearInboxAssociation: () => { this.state.inboxAssociation = null; this.renderCurrent(); },
+      clearInboxAssociation: () => this.navigate({ inboxAssociation: null }),
     };
   }
-  private viewMaterial(kind: 'project' | 'problem', path: string): void { this.state.panel = 'inbox'; this.state.inboxAssociation = path ? { kind, path } : null; this.state.inboxView = 'all'; this.renderCurrent(); }
+  private viewMaterial(kind: 'project' | 'problem', path: string): void { this.navigate({ panel: 'inbox', inboxAssociation: path ? { kind, path } : null, inboxView: 'all', query: '' }); }
   private renderCurrent(): void { if (this.cachedFiles && !this.disposed) this.render(); }
   private render(): void {
     if (!this.isViewVisible()) { this.renderPending = true; return; }
@@ -222,7 +264,7 @@ export class ResearchWorkbenchView extends ItemView {
     const active = this.contentEl.ownerDocument.activeElement;
     const composing = active && this.contentEl.contains(active) && active.matches('input.rw-search[data-composing="true"]');
     if (!composing) { this.columnController?.dispose(); this.columnController = undefined; this.columnRoot = undefined; }
-    const root = renderWorkbench(this.contentEl, { state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0 }, this.actions());
+    const root = renderWorkbench(this.contentEl, { state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0, navigation: { canGoBack: this.pageHistory.canGoBack, canGoForward: this.pageHistory.canGoForward } }, this.actions());
     if (root !== this.columnRoot) {
       this.columnRoot = root;
       this.columnController = attachColumnLayout(root, this.columnPreferences, value => {
@@ -232,9 +274,15 @@ export class ResearchWorkbenchView extends ItemView {
     }
   }
   private async openCapture(mode: 'new' | 'reference', context: CaptureContext = {}): Promise<void> {
-    let directory: string; try { directory = this.requireDirectory('inputDirectories'); } catch (error) { new Notice(String(error)); return; }
-    new InboxCaptureModal(this.app, { mode, kind: mode === 'new' ? 'idea' : 'note', context, candidates: this.candidates(), submit: async (input) => {
-      const path = await createInboxEntry(this.app, input, directory, this.templatePaths); await this.refreshAffected(path);
+    const directories = (): CaptureDirectories => ({
+      paper: captureDestinations('paper', this.captureDirectories, this.inputFallback),
+      idea: captureDestinations('idea', this.captureDirectories, this.inputFallback),
+      note: captureDestinations('note', this.captureDirectories, this.inputFallback),
+    });
+    new InboxCaptureModal(this.app, { mode, kind: mode === 'new' ? 'idea' : 'note', context, directories, candidates: this.candidates(), submit: async (input) => {
+      if (!CAPTURE_KINDS.includes(input.kind)) throw new Error('请选择有效的资料类型。');
+      if (!input.directory || !directories()[input.kind].includes(input.directory)) throw new Error('保存目录配置已变更，请重新选择该类型的保存目录。');
+      const path = await createInboxEntry(this.app, input, input.directory, this.templatePaths); await this.refreshAffected(path);
     } }).open();
   }
   private async editInlineProperty(path: string, entity: EntityKind, field: EditableProperty, anchor: HTMLElement): Promise<void> {
@@ -242,7 +290,7 @@ export class ResearchWorkbenchView extends ItemView {
     const raw = await this.app.vault.read(file); if (!anchor.isConnected || this.disposed) return;
     const fm = parseNote({ path, content: raw }).frontmatter; const expectedHash = sha256(raw);
     const value = field === 'tags' ? stringLinks(fm.tags) : typeof fm[field] === 'string' ? fm[field] as string : '';
-    this.closePropertyEditor = openPropertyEditor(anchor, { label: PROPERTY_LABELS[field], mode: field === 'tags' ? 'tags' : field === 'current_gate' || field === 'next_milestone' ? 'text' : 'single', value,
+    this.closePropertyEditor = openPropertyEditor(anchor, { label: field === 'status' ? (entity === 'problem' ? '问题状态' : '项目状态') : PROPERTY_LABELS[field], mode: field === 'tags' ? 'tags' : field === 'current_gate' || field === 'next_milestone' ? 'text' : 'single', value,
       choices: getPropertySuggestions((this.cachedFiles ?? []).filter((item) => isPathInDirectories(item.path, entity === 'project' ? this.dataScope.projectDirectories : this.dataScope.problemDirectories)), entity, field),
       onSave: async (value) => { await saveInlineProperty(this.app, path, expectedHash, field, value); await this.refreshAffected(path); } });
   }
@@ -273,13 +321,13 @@ export class ResearchWorkbenchView extends ItemView {
   }
   private async openFile(path: string): Promise<void> { const file = this.app.vault.getAbstractFileByPath(path); if (file instanceof TFile) await this.app.workspace.getLeaf('tab').openFile(file); }
   private async toggleFocus(problemPath: string, currentlyFocused: boolean): Promise<void> {
-    const project = this.app.vault.getAbstractFileByPath(this.projectPath); if (!(project instanceof TFile)) return; const raw = await this.app.vault.read(project);
-    try { await writeFrontmatterWithExpectedHash(this.app, this.projectPath, sha256(raw), (frontmatter) => {
-      const current = stringLinks(frontmatter.focus_problems);
-      const notes = parseNotes(this.cachedFiles ?? []);
-      const matches = (value: string) => linkMatches(value, problemPath, notes);
-      frontmatter.focus_problems = currentlyFocused ? current.filter((value) => !matches(value)) : current.some(matches) ? current : [...current, `[[${problemPath}]]`];
-    }); await this.refresh(); } catch (error) { new Notice(String(error)); }
+    const projectPath = this.projectPath;
+    const project = this.app.vault.getAbstractFileByPath(projectPath); if (!(project instanceof TFile)) return;
+    try {
+      const raw = await this.app.vault.read(project);
+      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw), this.cachedFiles ?? []);
+      await this.refreshAffected(projectPath);
+    } catch (error) { new Notice(String(error)); }
   }
   private async archive(path: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path); if (!(file instanceof TFile)) return;
@@ -302,15 +350,32 @@ export class ResearchWorkbenchView extends ItemView {
   }
   private async editProblem(path: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path); if (!(file instanceof TFile)) return;
-    const cache = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-    new EditProblemModal(this.app, { status: String(cache.status ?? 'exploring'), stage: String(cache.stage ?? 'inbox'), researchRole: String(cache.research_role ?? 'mainline') }, async (result) => { try { await writeFrontmatterWithExpectedHash(this.app, path, sha256(await this.app.vault.read(file)), (frontmatter) => { frontmatter.status = result.status; frontmatter.stage = result.stage; frontmatter.research_role = result.researchRole; }); await this.refresh(); } catch (error) { new Notice(String(error)); } }).open();
+    try {
+      const raw = await this.app.vault.read(file); if (this.disposed) return;
+      const fm = parseNote({ path, content: raw }).frontmatter; const expectedHash = sha256(raw);
+      const initial = { status: String(fm.status ?? ''), stage: String(fm.stage ?? ''), researchRole: String(fm.research_role ?? '') };
+      new EditProblemModal(this.app, initial, async (result) => {
+        const patch: Record<string, string> = {};
+        for (const [key, field] of [['status', 'status'], ['stage', 'stage'], ['researchRole', 'research_role']] as const) {
+          if (result[key] !== initial[key].trim()) patch[field] = result[key];
+        }
+        if (!Object.keys(patch).length) return;
+        await writeFrontmatterWithExpectedHash(this.app, path, expectedHash, frontmatter => Object.assign(frontmatter, patch));
+        await this.refreshAffected(path);
+      }, { status: getPropertySuggestions(this.cachedFiles ?? [], 'problem', 'status'), stage: getPropertySuggestions(this.cachedFiles ?? [], 'problem', 'stage') }).open();
+    } catch (error) { new Notice(String(error)); }
   }
   private async editGoals(): Promise<void> { if (!this.snapshot) return; const file = this.app.vault.getAbstractFileByPath(this.projectPath); if (!(file instanceof TFile)) return; new EditGoalsModal(this.app, { currentGate: this.snapshot.project.currentGate ?? '', nextMilestone: this.snapshot.project.nextMilestone ?? '' }, async (result) => { try { await writeFrontmatterWithExpectedHash(this.app, this.projectPath, sha256(await this.app.vault.read(file)), (frontmatter) => { frontmatter.current_gate = result.currentGate; frontmatter.next_milestone = result.nextMilestone; }); await this.refresh(); } catch (error) { new Notice(String(error)); } }).open(); }
   private async editTask(path: string): Promise<void> { const file = this.app.vault.getAbstractFileByPath(path); if (!(file instanceof TFile)) return; const cache = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}; new EditTaskModal(this.app, { status: String(cache.status ?? 'open'), priority: String(cache.priority ?? ''), due: String(cache.due ?? '') }, async (result) => { try { await updateTask(this.app, path, result, sha256(await this.app.vault.read(file))); await this.refresh(); } catch (error) { new Notice(String(error)); } }).open(); }
   private async associateProblem(): Promise<void> {
     const files = this.cachedFiles ?? []; const current = new Set(this.snapshot?.problems.map((problem) => problem.path) ?? []);
     const candidates = getUnassociatedProblemCandidates(files, current, this.dataScope.problemDirectories);
-    new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => { const project = this.app.vault.getAbstractFileByPath(this.projectPath); if (!(project instanceof TFile)) return; try { await linkExistingProblemToProject(this.app, this.projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)) }); await this.refresh(); } catch (error) { new Notice(String(error)); } }).open();
+    const projectPath = this.projectPath;
+    new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => {
+      const project = this.app.vault.getAbstractFileByPath(projectPath); if (!(project instanceof TFile)) throw new Error('项目笔记已不存在。');
+      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)), focusFiles: this.cachedFiles ?? [] });
+      await this.refreshAffected(projectPath);
+    }).open();
   }
   async openProjectWizard(): Promise<void> {
     try { this.requireDirectory('projectDirectories'); this.requireDirectory('problemDirectories'); } catch (error) { new Notice(String(error)); return; }
@@ -319,9 +384,9 @@ export class ResearchWorkbenchView extends ItemView {
       this.projectPath = created.projectPath; this.state.projectPath = created.projectPath; await this.refresh(); await this.openFile(created.problemPath);
     }).open();
   }
-  async createProblem(): Promise<void> { try { this.requireDirectory('problemDirectories'); } catch (error) { new Notice(String(error)); return; } new ProblemModal(this.app, async (result) => { if (!this.snapshot) return; const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: 'inbox', stage: 'inbox', researchRole: 'mainline', focus: false }, this.dataScope, this.templatePaths); await this.refresh(); await this.openFile(path); }).open(); }
+  async createProblem(): Promise<void> { try { this.requireDirectory('problemDirectories'); } catch (error) { new Notice(String(error)); return; } new ProblemModal(this.app, async (result) => { if (!this.snapshot) return; const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: 'inbox', stage: 'inbox', researchRole: 'mainline', focus: false }, this.dataScope, this.templatePaths, this.cachedFiles ?? []); await this.refresh(); await this.openFile(path); }).open(); }
   async createTask(): Promise<void> { let directory: string; try { directory = this.requireDirectory('taskDirectories'); } catch (error) { new Notice(String(error)); return; } new TaskModal(this.app, async (title) => { await createTaskEntry(this.app, { title, project: this.snapshot?.project.title ?? 'Project', projectPath: this.projectPath }, directory, this.templatePaths); await this.refresh(); }).open(); }
-  async openGlobalInbox(): Promise<void> { this.state.panel = 'inbox'; this.state.inboxAssociation = null; this.state.inboxView = 'pending'; this.state.inboxKind = 'all'; this.state.query = ''; this.renderCurrent(); }
+  async openGlobalInbox(): Promise<void> { this.navigate({ panel: 'inbox', inboxAssociation: null, inboxView: 'pending', inboxKind: 'all', query: '' }); }
   async captureExistingNote(): Promise<void> { await this.openCapture('reference', {}); }
   async createPending(): Promise<void> { await this.openCapture('new', {}); }
   private async transitionPending(path: string, status: InboxStatus): Promise<void> {

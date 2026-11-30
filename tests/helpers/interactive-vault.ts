@@ -1,7 +1,7 @@
 import type { App } from 'obsidian';
 import { vi } from 'vitest';
 import { TFile } from './obsidian-dom';
-export function interactiveVault(initial: Record<string, string>) {
+export function interactiveVault(initial: Record<string, string>, directories = ['Inputs', 'Projects', 'Problems']) {
   const contents = new Map(Object.entries(initial));
   const files = new Map([...contents.keys()].map((path) => [path, new TFile(path)]));
   const handlers = new Map<string, (file: TFile) => void>();
@@ -12,7 +12,7 @@ export function interactiveVault(initial: Record<string, string>) {
   const process = vi.fn(async (file: TFile, transform: (raw: string) => string) => { const next = transform(contents.get(file.path)!); await modify(file, next); return next; });
   const openFile = vi.fn(async () => {});
   const app = { vault: { getMarkdownFiles: () => [...files.values()], read, modify, create, process, getFileByPath: (path: string) => files.get(path) ?? null,
-    getAbstractFileByPath: (path: string) => files.get(path) ?? (['Inputs', 'Projects', 'Problems'].includes(path) ? { path, children: [] } : null),
+    getAbstractFileByPath: (path: string) => files.get(path) ?? (directories.includes(path) ? { path, children: [] } : null),
     on: (event: string, handler: (file: TFile) => void) => { handlers.set(event, handler); return {}; } },
     workspace: { getLeaf: () => ({ openFile }) }, metadataCache: { getFileCache: () => ({ frontmatter: {} }) } } as unknown as App;
   return { app, contents, files, read, modify, create, openFile, handlers };

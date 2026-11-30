@@ -27,83 +27,6 @@ __export(main_exports, {
 module.exports = __toCommonJS(main_exports);
 var import_obsidian12 = require("obsidian");
 
-// src/model/data-scope.ts
-var DEFAULT_DATA_SCOPE = {
-  projectDirectories: [],
-  problemDirectories: [],
-  taskDirectories: [],
-  inputDirectories: [],
-  recordDirectories: []
-};
-function normalizeDirectoryList(value) {
-  const values = Array.isArray(value) ? value : value.split(",");
-  return [...new Set(values.map((item) => item.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean))];
-}
-function isPathInDirectories(path, directories) {
-  const normalizedPath = path.replace(/^\/+/, "");
-  return normalizeDirectoryList(directories).some((directory) => normalizedPath === directory || normalizedPath.startsWith(`${directory}/`));
-}
-function resolveDataScope(scope = {}) {
-  return {
-    projectDirectories: normalizeDirectoryList(scope.projectDirectories ?? DEFAULT_DATA_SCOPE.projectDirectories),
-    problemDirectories: normalizeDirectoryList(scope.problemDirectories ?? DEFAULT_DATA_SCOPE.problemDirectories),
-    taskDirectories: normalizeDirectoryList(scope.taskDirectories ?? DEFAULT_DATA_SCOPE.taskDirectories),
-    inputDirectories: normalizeDirectoryList(scope.inputDirectories ?? DEFAULT_DATA_SCOPE.inputDirectories),
-    recordDirectories: normalizeDirectoryList(scope.recordDirectories ?? DEFAULT_DATA_SCOPE.recordDirectories)
-  };
-}
-function allDataDirectories(scope = {}) {
-  const resolved = resolveDataScope(scope);
-  return normalizeDirectoryList([...resolved.projectDirectories, ...resolved.problemDirectories, ...resolved.taskDirectories, ...resolved.inputDirectories, ...resolved.recordDirectories]);
-}
-
-// src/model/types.ts
-function normalizeLink(value) {
-  if (typeof value !== "string") return null;
-  const match = value.match(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]/);
-  return (match?.[1] ?? value).replace(/\.md$/, "").trim() || null;
-}
-function linkMatches(value, path, notes) {
-  const normalized = normalizeLink(value);
-  if (!normalized) return false;
-  const base = path.replace(/\.md$/, "");
-  if (normalized === base || normalized === path) return true;
-  const target = notes.find((note) => note.path.replace(/\.md$/, "") === normalized || note.path.split("/").pop()?.replace(/\.md$/, "") === normalized);
-  return target?.path === path;
-}
-function resolveProblemScope(project, notes, options = {}) {
-  const dataScope = options.problemDirectories ? resolveDataScope(options) : void 0;
-  const problems = notes.filter((note) => note.frontmatter.type === "problem" && (!dataScope || isPathInDirectories(note.path, dataScope.problemDirectories)));
-  const direct = /* @__PURE__ */ new Set();
-  const explicit = Array.isArray(project.frontmatter.problems) ? project.frontmatter.problems : project.frontmatter.problems ? [project.frontmatter.problems] : [];
-  for (const problem of problems) {
-    if (explicit.some((value) => linkMatches(value, problem.path, notes))) direct.add(problem.path);
-  }
-  if (!direct.size) {
-    const researchQuestion = project.body ?? project.content;
-    for (const problem of problems) {
-      if (researchQuestion.includes(`[[${problem.path.replace(/\.md$/, "")}]]`) || researchQuestion.includes(`[[${problem.path.split("/").pop()?.replace(/\.md$/, "")}]]`)) direct.add(problem.path);
-    }
-  }
-  const scope = new Set(direct);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const problem of problems) {
-      if (scope.has(problem.path)) continue;
-      const up = problem.frontmatter.up;
-      for (const parent of scope) {
-        if (linkMatches(up, parent, notes)) {
-          scope.add(problem.path);
-          changed = true;
-          break;
-        }
-      }
-    }
-  }
-  return scope;
-}
-
 // src/ui/workbench-view.ts
 var import_obsidian10 = require("obsidian");
 
@@ -6441,6 +6364,83 @@ async function primeParsedNotes(files, keepGoing = () => true, yieldControl = ()
   return keepGoing();
 }
 
+// src/model/data-scope.ts
+var DEFAULT_DATA_SCOPE = {
+  projectDirectories: [],
+  problemDirectories: [],
+  taskDirectories: [],
+  inputDirectories: [],
+  recordDirectories: []
+};
+function normalizeDirectoryList(value) {
+  const values = Array.isArray(value) ? value : value.split(",");
+  return [...new Set(values.map((item) => item.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean))];
+}
+function isPathInDirectories(path, directories) {
+  const normalizedPath = path.replace(/^\/+/, "");
+  return normalizeDirectoryList(directories).some((directory) => normalizedPath === directory || normalizedPath.startsWith(`${directory}/`));
+}
+function resolveDataScope(scope = {}) {
+  return {
+    projectDirectories: normalizeDirectoryList(scope.projectDirectories ?? DEFAULT_DATA_SCOPE.projectDirectories),
+    problemDirectories: normalizeDirectoryList(scope.problemDirectories ?? DEFAULT_DATA_SCOPE.problemDirectories),
+    taskDirectories: normalizeDirectoryList(scope.taskDirectories ?? DEFAULT_DATA_SCOPE.taskDirectories),
+    inputDirectories: normalizeDirectoryList(scope.inputDirectories ?? DEFAULT_DATA_SCOPE.inputDirectories),
+    recordDirectories: normalizeDirectoryList(scope.recordDirectories ?? DEFAULT_DATA_SCOPE.recordDirectories)
+  };
+}
+function allDataDirectories(scope = {}) {
+  const resolved = resolveDataScope(scope);
+  return normalizeDirectoryList([...resolved.projectDirectories, ...resolved.problemDirectories, ...resolved.taskDirectories, ...resolved.inputDirectories, ...resolved.recordDirectories]);
+}
+
+// src/model/types.ts
+function normalizeLink(value) {
+  if (typeof value !== "string") return null;
+  const match = value.match(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]/);
+  return (match?.[1] ?? value).replace(/\.md$/, "").trim() || null;
+}
+function linkMatches(value, path, notes) {
+  const normalized = normalizeLink(value);
+  if (!normalized) return false;
+  const base = path.replace(/\.md$/, "");
+  if (normalized === base || normalized === path) return true;
+  const target = notes.find((note) => note.path.replace(/\.md$/, "") === normalized || note.path.split("/").pop()?.replace(/\.md$/, "") === normalized);
+  return target?.path === path;
+}
+function resolveProblemScope(project, notes, options = {}) {
+  const dataScope = options.problemDirectories ? resolveDataScope(options) : void 0;
+  const problems = notes.filter((note) => note.frontmatter.type === "problem" && (!dataScope || isPathInDirectories(note.path, dataScope.problemDirectories)));
+  const direct = /* @__PURE__ */ new Set();
+  const explicit = Array.isArray(project.frontmatter.problems) ? project.frontmatter.problems : project.frontmatter.problems ? [project.frontmatter.problems] : [];
+  for (const problem of problems) {
+    if (explicit.some((value) => linkMatches(value, problem.path, notes))) direct.add(problem.path);
+  }
+  if (!direct.size) {
+    const researchQuestion = project.body ?? project.content;
+    for (const problem of problems) {
+      if (researchQuestion.includes(`[[${problem.path.replace(/\.md$/, "")}]]`) || researchQuestion.includes(`[[${problem.path.split("/").pop()?.replace(/\.md$/, "")}]]`)) direct.add(problem.path);
+    }
+  }
+  const scope = new Set(direct);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const problem of problems) {
+      if (scope.has(problem.path)) continue;
+      const up = problem.frontmatter.up;
+      for (const parent of scope) {
+        if (linkMatches(up, parent, notes)) {
+          scope.add(problem.path);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  return scope;
+}
+
 // src/model/inbox.ts
 var PROCESSED_STATES = ["processed"];
 function getInboxCounts(entries) {
@@ -6779,10 +6779,11 @@ function renderProjectSidebar(container, projects, state, actions, pendingCount 
 var SEARCH_CONTROL_CONTRACT = { inputType: "text", role: "searchbox", iconPointerEvents: "none", iconCount: 1 };
 function renderMainHeader(container, context, actions) {
   const header = container.createDiv({ cls: "rw-topbar" });
-  const brand = header.createDiv({ cls: "rw-brand" });
+  const brand = header.createEl("button", { cls: "rw-brand", type: "button", attr: { "aria-label": "\u8FD4\u56DE\u9879\u76EE\u4E3B\u9875", title: "\u8FD4\u56DE\u5F53\u524D\u9879\u76EE\u4E3B\u9875" } });
   const brandIcon = brand.createSpan({ cls: "rw-brand-icon" });
   renderIcon(brandIcon, "network");
   brand.createEl("strong", { text: "\u7814\u7A76\u5DE5\u4F5C\u53F0" });
+  brand.onclick = actions.goHome;
   const search = header.createDiv({ cls: "rw-search-wrap" });
   const input = search.createEl("input", { cls: "rw-search", type: SEARCH_CONTROL_CONTRACT.inputType, placeholder: "\u641C\u7D22\u9879\u76EE\u3001\u7814\u7A76\u95EE\u9898\u4E0E\u8D44\u6599", value: context.state.query });
   input.setAttribute("role", SEARCH_CONTROL_CONTRACT.role);
@@ -6806,6 +6807,13 @@ function renderMainHeader(container, context, actions) {
   capture.createEl("button", { cls: "rw-button rw-primary", text: "\uFF0B \u65B0\u589E\u8D44\u6599" }).onclick = () => actions.recordIdea();
   capture.createEl("button", { cls: "rw-button", text: "\u5F15\u7528\u7B14\u8BB0" }).onclick = () => actions.addExistingNote();
   const columns = header.createDiv({ cls: "rw-column-controls", attr: { role: "group", "aria-label": "\u5DE5\u4F5C\u53F0\u680F\u5E03\u5C40" } });
+  const navigation = columns.createDiv({ cls: "rw-page-navigation", attr: { role: "group", "aria-label": "\u9875\u9762\u5BFC\u822A" } });
+  const back = navigation.createEl("button", { cls: "rw-button", text: "\u2190 \u8FD4\u56DE", type: "button", attr: { "aria-label": "\u8FD4\u56DE\u4E0A\u4E00\u9875" } });
+  back.disabled = !context.navigation?.canGoBack;
+  back.onclick = actions.goBack;
+  const forward = navigation.createEl("button", { cls: "rw-button", text: "\u524D\u8FDB \u2192", type: "button", attr: { "aria-label": "\u524D\u8FDB\u4E00\u9875" } });
+  forward.disabled = !context.navigation?.canGoForward;
+  forward.onclick = actions.goForward;
   for (const [key, label] of [["left", "\u6536\u8D77\u5BFC\u822A"], ["focus", context.state.panel === "workspace" ? "\u53EA\u770B\u95EE\u9898" : "\u4E13\u6CE8\u4E3B\u533A\u57DF"], ["right", "\u6536\u8D77\u6982\u89C8"]]) {
     if (key === "right" && (context.state.panel !== "workspace" || !context.snapshot)) continue;
     const button = columns.createEl("button", { cls: "rw-button", text: label, type: "button" });
@@ -6830,27 +6838,48 @@ function renderPropertyButton(container, options) {
   return button;
 }
 
+// src/model/project-focus.ts
+var MAX_PROJECT_FOCUS = 3;
+function updateProblemFocus(value, problemPath, focused, files) {
+  const current = stringLinks(value);
+  const matches = (link) => linkMatches(link, problemPath, files);
+  if (!focused) return current.filter((link) => !matches(link));
+  if (current.some(matches)) return current;
+  const unique = new Set(current.map((link) => {
+    const target = normalizeLink(link);
+    if (!target) return null;
+    const file = files.find((file2) => file2.path.replace(/\.md$/, "") === target || file2.path.split("/").pop()?.replace(/\.md$/, "") === target);
+    return file?.path ?? target;
+  }).filter(Boolean));
+  if (unique.size >= MAX_PROJECT_FOCUS) throw new Error(`\u6BCF\u4E2A\u9879\u76EE\u6700\u591A\u8BBE\u7F6E ${MAX_PROJECT_FOCUS} \u4E2A\u7126\u70B9\u95EE\u9898\uFF0C\u8BF7\u5148\u53D6\u6D88\u4E00\u4E2A\u7126\u70B9\u3002`);
+  return [...current, `[[${problemPath}]]`];
+}
+
 // src/ui/components/problem-card.ts
 var nextCardId = 0;
 function renderProblemCard(container, problem, actions, expanded = false) {
   const id = "rw-problem-card-" + ++nextCardId;
   const card = container.createDiv({ cls: "rw-problem-row rw-problem-card" + (problem.focus ? " is-focus" : "") + (problem.archived ? " is-archived" : ""), attr: { role: "article", "aria-labelledby": id } });
   const body = card.createDiv({ cls: "rw-problem-main" });
-  if (problem.focus) body.createDiv({ cls: "rw-problem-focus-label", text: "\u672C\u9636\u6BB5\u5173\u6CE8" });
   const identity = body.createDiv({ cls: "rw-problem-identity" });
+  if (problem.focus) identity.createSpan({ cls: "rw-problem-focus-label", text: "\u2605 \u672C\u9636\u6BB5\u5173\u6CE8" });
   const heading = identity.createEl("strong");
   const title = heading.createEl("button", { cls: "rw-problem-title", text: problem.title, type: "button", attr: { id } });
   title.onclick = () => actions.openProblem(problem);
-  renderPropertyButton(identity, { path: problem.path, field: "status", label: "\u95EE\u9898\u72B6\u6001", value: problem.status ?? "", className: "rw-status", onEdit: (anchor) => actions.editProperty(problem.path, "problem", "status", anchor) });
-  body.createEl("p", { cls: "rw-problem-summary" + (problem.summary ? "" : " rw-muted"), text: problem.summary ?? "\u6982\u8FF0\u5F85\u8865\u5145" });
-  const meta = body.createDiv({ cls: "rw-problem-meta" });
-  for (const [field, label, value] of [["stage", "\u9636\u6BB5", problem.stage ?? ""], ["research_role", "\u89D2\u8272", problem.researchRole ?? ""], ["tags", "\u6807\u7B7E", problem.tags ?? []]]) {
+  const status = identity.createDiv({ cls: "rw-property-group" });
+  status.createEl("small", { cls: "rw-muted", text: "\u95EE\u9898\u72B6\u6001" });
+  renderPropertyButton(status, { path: problem.path, field: "status", label: "\u95EE\u9898\u72B6\u6001", value: problem.status ?? "", className: "rw-status", onEdit: (anchor) => actions.editProperty(problem.path, "problem", "status", anchor) });
+  const content = body.createDiv({ cls: "rw-problem-content" });
+  const info = content.createDiv({ cls: "rw-problem-info" });
+  info.createEl("p", { cls: "rw-problem-summary" + (problem.summary ? "" : " rw-muted"), text: problem.summary ?? "\u6982\u8FF0\u5F85\u8865\u5145" });
+  const meta = info.createDiv({ cls: "rw-problem-meta" });
+  for (const [field, label, value] of [["stage", "\u7814\u7A76\u9636\u6BB5", problem.stage ?? ""], ["research_role", "\u89D2\u8272", problem.researchRole ?? ""], ["tags", "\u6807\u7B7E", problem.tags ?? []]]) {
     const group = meta.createDiv({ cls: "rw-property-group" });
     group.createEl("small", { cls: "rw-muted", text: label });
     renderPropertyButton(group, { path: problem.path, field, label, value, onEdit: (anchor) => actions.editProperty(problem.path, "problem", field, anchor) });
   }
   const steps = problem.nextStepItems ?? problem.nextSteps.map((text) => ({ text, depth: 0, line: 0, completed: void 0 }));
-  const next = body.createDiv({ cls: "rw-next-steps" });
+  const next = content.createDiv({ cls: "rw-next-steps" });
   const nextHead = next.createDiv({ cls: "rw-next-steps-head" });
   nextHead.createEl("strong", { text: "Next Step" });
   const checklist = steps.length > 0 && steps.every((item) => item.completed !== void 0);
@@ -6895,6 +6924,9 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const footer = card.createDiv({ cls: "rw-problem-footer" });
   footer.createSpan({ cls: "rw-problem-last", text: problem.archived ? "\u5DF2\u5F52\u6863" : problem.lastUpdated ?? "\u5F85\u9996\u6B21\u6574\u7406" });
   const material = footer.createDiv({ cls: "rw-problem-material-actions" });
+  const focus = material.createEl("button", { cls: "rw-link-button rw-focus-toggle" + (problem.focus ? " is-active" : ""), text: problem.focus ? "\u2605 \u53D6\u6D88\u7126\u70B9" : "\u2606 \u8BBE\u4E3A\u7126\u70B9", type: "button", attr: { "aria-label": problem.focus ? "\u53D6\u6D88\u7126\u70B9" : "\u8BBE\u4E3A\u7126\u70B9", "aria-pressed": String(problem.focus), title: `\u6BCF\u4E2A\u9879\u76EE\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A\u7126\u70B9\u95EE\u9898` } });
+  focus.dataset.action = "toggle-focus";
+  focus.onclick = () => actions.toggleFocus(problem);
   const add = material.createEl("button", { cls: "rw-link-button", text: "\uFF0B \u6DFB\u52A0\u8D44\u6599", type: "button" });
   add.dataset.action = "add-material";
   add.onclick = () => actions.recordIdea({ problemPath: problem.path });
@@ -6903,7 +6935,7 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const secondary = footer.createEl("details", { cls: "rw-card-menu" });
   secondary.createEl("summary", { text: "\u66F4\u591A" });
   const menu = secondary.createDiv({ cls: "rw-row-menu" });
-  for (const [label, action] of [["\u7F16\u8F91", () => actions.edit(problem.path)], [problem.focus ? "\u53D6\u6D88\u7126\u70B9" : "\u8BBE\u4E3A\u7126\u70B9", () => actions.toggleFocus(problem)], ["\u5F52\u6863", () => actions.archive(problem.path)]]) {
+  for (const [label, action] of [["\u7F16\u8F91", () => actions.edit(problem.path)], ["\u5F52\u6863", () => actions.archive(problem.path)]]) {
     const button = menu.createEl("button", { text: label, type: "button", attr: { "aria-label": label } });
     button.onclick = () => {
       secondary.open = false;
@@ -6937,9 +6969,10 @@ function renderFocusPanel(container, snapshot, actions) {
   renderIcon(headingIcon, "flag");
   heading.createEl("strong", { text: "\u672C\u9636\u6BB5\u7126\u70B9" });
   const focused = snapshot.problems.filter((problem) => problem.focus);
+  heading.createSpan({ cls: "rw-focus-count rw-muted", text: `${focused.length} / ${MAX_PROJECT_FOCUS}`, attr: { "aria-label": `\u5DF2\u9009 ${focused.length} \u4E2A\u7126\u70B9\uFF0C\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A` } });
   if (!focused.length) {
     card.createEl("h3", { cls: "rw-focus-empty-title", text: "\u5C1A\u672A\u8BBE\u7F6E\u7126\u70B9" });
-    card.createEl("p", { text: "\u4ECE\u7814\u7A76\u95EE\u9898\u5217\u8868\u9009\u62E9\u4E00\u4E2A\u6216\u591A\u4E2A\u672C\u9636\u6BB5\u5173\u6CE8\u7684\u95EE\u9898\u3002" });
+    card.createEl("p", { text: `\u70B9\u51FB\u95EE\u9898\u5361\u7247\u4E0A\u7684\u201C\u8BBE\u4E3A\u7126\u70B9\u201D\uFF0C\u6BCF\u4E2A\u9879\u76EE\u6700\u591A\u9009\u62E9 ${MAX_PROJECT_FOCUS} \u4E2A\u3002` });
   } else for (const problem of focused) {
     card.createEl("h3", { text: problem.title });
     card.createEl("p", { text: problem.summary ?? problem.nextSteps[0] ?? "\u5F53\u524D\u7406\u89E3\u5F85\u8865\u5145" });
@@ -7156,7 +7189,7 @@ function renderWorkbenchContents(container, context, actions) {
   const main = layout.createDiv({ cls: "rw-main-column" });
   const snapshot = context.snapshot;
   if (context.state.panel === "inbox") {
-    if (context.inputConfigured === false) main.createEl("p", { cls: "rw-muted", text: "\u8BF7\u5148\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u5E76\u521B\u5EFA\u5F85\u8BA8\u8BBA\u8F93\u5165\u76EE\u5F55\u3002" });
+    if (context.inputConfigured === false) main.createEl("p", { cls: "rw-muted", text: "\u8BF7\u5148\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u5E76\u521B\u5EFA\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u6216\u5404\u7C7B\u578B\u7684\u4FDD\u5B58\u76EE\u5F55\u3002" });
     renderInboxPanel(main, { entries: context.inbox ?? [], filters: { view: context.state.inboxView, kind: context.state.inboxKind, query: context.state.query, association: context.state.inboxAssociation, problemPaths: context.inboxProblemPaths }, files: context.files ?? [] }, actions);
     return root;
   }
@@ -7213,7 +7246,8 @@ function renderWorkbenchContents(container, context, actions) {
     }
     const controls = problemArea.createDiv({ cls: "rw-filter-panel" });
     const createSelect = (label, values, selected) => {
-      const select = controls.createEl("select", { attr: { "aria-label": label } });
+      const group = controls.createEl("label", { text: label });
+      const select = group.createEl("select", { attr: { "aria-label": label } });
       select.multiple = true;
       for (const value of [.../* @__PURE__ */ new Set([...values, ...selected])]) {
         const option = select.createEl("option", { value, text: value });
@@ -7221,8 +7255,8 @@ function renderWorkbenchContents(container, context, actions) {
       }
       return select;
     };
-    const status = createSelect("\u72B6\u6001\u7B5B\u9009", ["proposed", "active", "exploring", "in-progress", "completed", "archived"], context.state.status);
-    const stage = createSelect("\u9636\u6BB5\u7B5B\u9009", ["inbox", "analysis", "evaluation", "decision", "completed"], context.state.stage);
+    const status = createSelect("\u95EE\u9898\u72B6\u6001\u7B5B\u9009", ["inbox", "proposed", "active", "exploring", "in-progress", "blocked", "completed", "archived", ...snapshot.problems.flatMap((problem) => problem.status ? [problem.status] : [])], context.state.status);
+    const stage = createSelect("\u7814\u7A76\u9636\u6BB5\u7B5B\u9009", ["inbox", "analysis", "evaluation", "decision", "completed", ...snapshot.problems.flatMap((problem) => problem.stage ? [problem.stage] : [])], context.state.stage);
     const role = createSelect("\u8D44\u6E90\u89D2\u8272\u7B5B\u9009", ["mainline", "probe", "parked"], context.state.researchRole);
     const archived = controls.createEl("label");
     const archivedInput = archived.createEl("input", { type: "checkbox" });
@@ -7261,8 +7295,9 @@ function getModalFieldAttributes(options) {
 var FIELD_COPY = {
   captureTitle: { label: "\u8D44\u6599\u6807\u9898", description: "\u5199\u4E00\u4E2A\u4FBF\u4E8E\u7A0D\u540E\u627E\u5230\u7684\u6807\u9898\uFF1B\u53EF\u4EE5\u5148\u8BB0\u5F55\uFF0C\u518D\u6574\u7406\u5173\u8054\u3002" },
   captureKind: { label: "\u8D44\u6599\u7C7B\u578B", description: "\u9009\u62E9\u8BBA\u6587\u3001\u60F3\u6CD5\u6216\u666E\u901A\u7B14\u8BB0\u3002" },
+  captureDirectory: { label: "\u4FDD\u5B58\u76EE\u5F55", description: "\u76F8\u5BF9 Vault \u6839\u76EE\u5F55\uFF1B\u53EF\u9009\u62E9\u8BE5\u8D44\u6599\u7C7B\u578B\u5DF2\u914D\u7F6E\u7684\u76EE\u5F55\u3002" },
   captureContent: { label: "\u5185\u5BB9\u6216\u7B80\u8FF0", description: "\u53EF\u9009\uFF1A\u5199\u4E0B\u8981\u70B9\u3001\u60F3\u6CD5\u6216\u9700\u8981\u7EE7\u7EED\u9605\u8BFB\u7684\u5185\u5BB9\u3002" },
-  problemStatus: { label: "\u72B6\u6001", description: "\u8BF4\u660E\u8FD9\u4E2A\u7814\u7A76\u95EE\u9898\u5F53\u524D\u5904\u4E8E\u4EC0\u4E48\u751F\u547D\u5468\u671F\u72B6\u6001\u3002", example: "\u793A\u4F8B\uFF1Aexploring\u3001active\u3001completed" },
+  problemStatus: { label: "\u95EE\u9898\u72B6\u6001", description: "\u8BF4\u660E\u8FD9\u4E2A\u7814\u7A76\u95EE\u9898\u5F53\u524D\u5904\u4E8E\u4EC0\u4E48\u751F\u547D\u5468\u671F\u72B6\u6001\uFF1B\u4E0E\u7814\u7A76\u9636\u6BB5\u5206\u522B\u4FDD\u5B58\u3002", example: "\u793A\u4F8B\uFF1Aexploring\u3001active\u3001completed" },
   problemStage: { label: "\u7814\u7A76\u9636\u6BB5", description: "\u8BF4\u660E\u95EE\u9898\u5F53\u524D\u4F4D\u4E8E\u7814\u7A76\u6D41\u7A0B\u7684\u54EA\u4E2A\u9636\u6BB5\u3002", example: "\u793A\u4F8B\uFF1Ainbox\u3001analysis\u3001evaluation" },
   researchRole: { label: "\u8D44\u6E90\u89D2\u8272", description: "\u8BF4\u660E\u5B83\u5728\u7814\u7A76\u4E2D\u7684\u4F5C\u7528\uFF1A\u4E3B\u7EBF\u3001\u63A2\u7D22\u652F\u7EBF\u6216\u6682\u5B58\u3002", example: "\u793A\u4F8B\uFF1Amainline\u3001probe\u3001parked" },
   taskStatus: { label: "\u4EFB\u52A1\u72B6\u6001", description: "\u8BF4\u660E\u4EFB\u52A1\u662F\u5426\u4ECD\u5F85\u5904\u7406\u3002", example: "\u793A\u4F8B\uFF1Aopen\u3001done\u3001blocked" },
@@ -7505,6 +7540,7 @@ async function createConfiguredNote(app, templatePath, directory, filename, vari
 }
 
 // src/ui/vault-writes.ts
+var PROBLEM_REFERENCE_SECTION = ["## Reference", "", "```dataview", "LIST", 'WHERE contains(problems, this.file.link) AND type != "project"', "SORT file.mtime DESC", "```", ""].join("\n");
 function sha256(text) {
   let hash = 2166136261;
   for (let i = 0; i < text.length; i++) {
@@ -7542,7 +7578,8 @@ ${problem}
 ## Next Step
 
 - [ ] Define first experiment
-`, project: `---
+
+${PROBLEM_REFERENCE_SECTION}`, project: `---
 type: project
 title: ${JSON.stringify(input.name.trim())}
 tags: [project, research]
@@ -7649,7 +7686,7 @@ async function createProjectBundle(app, input, directories = {}, templatePaths =
   }
   return { projectPath: text.projectPath, problemPath: text.problemPath };
 }
-async function createProblemForProject(app, projectPath, input, directories = {}, templatePaths = {}) {
+async function createProblemForProject(app, projectPath, input, directories = {}, templatePaths = {}, focusFiles) {
   const safe = input.title.trim();
   const problemPath = (directories.problemDirectories?.[0] ?? "Problems") + "/" + safe + ".md";
   validateMarkdownPath(problemPath);
@@ -7657,7 +7694,10 @@ async function createProblemForProject(app, projectPath, input, directories = {}
   const project = await readTFile(app, projectPath);
   const projectRaw = await app.vault.read(project);
   const projectTitle = project.basename;
-  const builtIn = '---\ntype: problem\ntags: [research, problem]\nproject: "[[' + projectTitle + ']]"\nstatus: ' + input.status + "\nstage: " + input.stage + "\nresearch_role: " + input.researchRole + "\n---\n# " + safe + "\n\n## Overview\n\n" + input.question + "\n\n## Next Step\n\n";
+  const focusContext = input.focus ? [...focusFiles ?? app.vault.getMarkdownFiles()] : [];
+  if (input.focus && !focusContext.some((file) => file.path === problemPath)) focusContext.push({ path: problemPath });
+  if (input.focus) updateProblemFocus(splitFrontmatter(projectRaw).frontmatter.focus_problems, problemPath, true, focusContext);
+  const builtIn = '---\ntype: problem\ntags: [research, problem]\nproject: "[[' + projectTitle + ']]"\nstatus: ' + input.status + "\nstage: " + input.stage + "\nresearch_role: " + input.researchRole + "\n---\n# " + safe + "\n\n## Overview\n\n" + input.question + "\n\n## Next Step\n\n" + PROBLEM_REFERENCE_SECTION;
   const prepared = await prepareNote(app, templatePaths.problem, directories.problemDirectories?.[0] ?? "Problems", safe, { title: safe, name: safe, question: input.question, project: projectTitle, projectPath, problem: safe, problemPath, status: input.status, stage: input.stage, researchRole: input.researchRole, date: localDate(), goal: "", content: "" }, builtIn, { type: "problem", project: "[[" + projectTitle + "]]", status: input.status, stage: input.stage, research_role: input.researchRole });
   const content = prepared.interactiveProblem ? fillProblemOverview(prepared.content, input.question) : prepared.content;
   const created = prepared.createdByTemplater ? app.vault.getFileByPath(problemPath) : await app.vault.create(problemPath, content);
@@ -7669,8 +7709,7 @@ async function createProblemForProject(app, projectPath, input, directories = {}
       const link = "[[" + safe + "]]";
       frontmatter.problems = [.../* @__PURE__ */ new Set([...current, link])];
       if (input.focus) {
-        const focus = Array.isArray(frontmatter.focus_problems) ? frontmatter.focus_problems.filter((value) => typeof value === "string") : [];
-        frontmatter.focus_problems = [.../* @__PURE__ */ new Set([...focus, link])];
+        frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, true, focusContext);
       }
     };
     await writeFrontmatterWithExpectedHash(app, projectPath, sha256(projectRaw), links);
@@ -7704,34 +7743,122 @@ async function linkExistingProblemToProject(app, projectPath, problemPath, optio
     const link = "[[" + (problemPath.split("/").pop()?.replace(/\.md$/, "") ?? problemPath) + "]]";
     frontmatter.problems = [.../* @__PURE__ */ new Set([...current, link])];
     if (options.focus) {
-      const focus = Array.isArray(frontmatter.focus_problems) ? frontmatter.focus_problems.filter((value) => typeof value === "string") : [];
-      frontmatter.focus_problems = [.../* @__PURE__ */ new Set([...focus, link])];
+      frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, true, options.focusFiles ?? app.vault.getMarkdownFiles());
     }
   });
 }
 
 // src/ui/modals/edit-problem-modal.ts
 var import_obsidian4 = require("obsidian");
+
+// src/ui/modals/editable-choice-field.ts
+function createEditableChoiceField(container, key, initial, choices) {
+  const { field, input } = createModalField(container, { key, control: "select" });
+  const select = input;
+  const values = [...new Set([...choices, initial].filter(Boolean))];
+  select.createEl("option", { value: "", text: "\u672A\u8BBE\u7F6E" });
+  values.forEach((value) => select.createEl("option", { value, text: value }));
+  let customValue = "__custom__";
+  while (values.includes(customValue)) customValue += "_";
+  select.createEl("option", { value: customValue, text: "\u81EA\u5B9A\u4E49\u2026" });
+  select.value = initial;
+  const customField = field.createDiv();
+  customField.hidden = true;
+  const label = "\u81EA\u5B9A\u4E49" + select.getAttribute("aria-label");
+  const customLabel = customField.createEl("label", { cls: "rw-form-label", text: label });
+  const custom = customField.createEl("input", { cls: "rw-modal-control", type: "text", attr: { "aria-label": label, id: select.id + "-custom" } });
+  customLabel.htmlFor = custom.id;
+  select.onchange = () => {
+    customField.hidden = select.value !== customValue;
+    if (!customField.hidden) custom.focus();
+  };
+  return {
+    controls: [select, custom],
+    getValue: () => (select.value === customValue ? custom.value : select.value).trim(),
+    focus: () => (select.value === customValue ? custom : select).focus()
+  };
+}
+
+// src/ui/property-model.ts
+var PROPERTY_LABELS = { status: "\u72B6\u6001", stage: "\u7814\u7A76\u9636\u6BB5", research_role: "\u8D44\u6E90\u89D2\u8272", tags: "\u6807\u7B7E", current_gate: "\u5F53\u524D\u95E8\u69DB", next_milestone: "\u4E0B\u4E00\u91CC\u7A0B\u7891" };
+var DEFAULT_CHOICES = {
+  status: ["inbox", "proposed", "active", "exploring", "in-progress", "blocked", "completed", "archived"],
+  stage: ["inbox", "analysis", "evaluation", "decision", "completed"],
+  research_role: ["mainline", "probe", "parked"]
+};
+function getPropertySuggestions(files, entity, field) {
+  const values = parseNotes(files).filter((note) => note.frontmatter.type === entity).flatMap((note) => stringLinks(note.frontmatter[field]));
+  return [.../* @__PURE__ */ new Set([...DEFAULT_CHOICES[field] ?? [], ...values])].sort((a, b) => a.localeCompare(b));
+}
+function saveInlineProperty(app, path, expectedHash, field, value) {
+  if (!Object.prototype.hasOwnProperty.call(PROPERTY_LABELS, field)) return Promise.reject(new Error("\u4E0D\u652F\u6301\u4FEE\u6539\u8BE5\u5B57\u6BB5\u3002"));
+  return writeFrontmatterWithExpectedHash(app, path, expectedHash, (fm) => {
+    if (field === "tags") {
+      if (!Array.isArray(value)) throw new Error("\u6807\u7B7E\u5FC5\u987B\u662F\u5217\u8868\u3002");
+      const tags = [...new Set(value.map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean))];
+      if (tags.some((tag) => /\s/.test(tag))) throw new Error("\u6807\u7B7E\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3002");
+      fm.tags = tags;
+      return;
+    }
+    if (typeof value !== "string") throw new Error("\u8BF7\u8F93\u5165\u6587\u672C\u503C\u3002");
+    const text = value.trim();
+    if (field === "current_gate" || field === "next_milestone") {
+      const other = field === "current_gate" ? fm.next_milestone : fm.current_gate;
+      if (!text && !(typeof other === "string" && other.trim())) throw new Error("\u5F53\u524D\u95E8\u69DB\u4E0E\u4E0B\u4E00\u91CC\u7A0B\u7891\u81F3\u5C11\u4FDD\u7559\u4E00\u9879\u3002");
+    } else if (!text) throw new Error(`${PROPERTY_LABELS[field]}\u4E0D\u80FD\u4E3A\u7A7A\u3002`);
+    fm[field] = text;
+  });
+}
+
+// src/ui/modals/edit-problem-modal.ts
 var EditProblemModal = class extends import_obsidian4.Modal {
-  constructor(app, initial, submit) {
+  constructor(app, initial, submit, choices = {}) {
     super(app);
     this.initial = initial;
     this.submit = submit;
+    this.choices = choices;
+    __publicField(this, "saving", false);
+  }
+  close() {
+    if (!this.saving) super.close();
   }
   onOpen() {
     this.contentEl.addClass("rw-modal-form");
     this.titleEl.setText("\u7F16\u8F91\u7814\u7A76\u95EE\u9898");
-    const status = createModalField(this.contentEl, { key: "problemStatus", control: "input", value: this.initial.status, required: true }).input;
-    const stage = createModalField(this.contentEl, { key: "problemStage", control: "input", value: this.initial.stage, required: true }).input;
-    const role = createModalField(this.contentEl, { key: "researchRole", control: "input", value: this.initial.researchRole, required: true }).input;
+    const status = createEditableChoiceField(this.contentEl, "problemStatus", this.initial.status, this.choices.status ?? getPropertySuggestions([], "problem", "status"));
+    const stage = createEditableChoiceField(this.contentEl, "problemStage", this.initial.stage, this.choices.stage ?? getPropertySuggestions([], "problem", "stage"));
+    const role = createModalField(this.contentEl, { key: "researchRole", control: "input", value: this.initial.researchRole }).input;
+    const error = this.contentEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
     const button = this.contentEl.createEl("button", { cls: "mod-cta rw-modal-button", text: "\u4FDD\u5B58\u95EE\u9898\u5C5E\u6027" });
     button.onclick = async () => {
-      if (!status.value.trim() || !stage.value.trim() || !role.value.trim()) {
-        new import_obsidian4.Notice("\u72B6\u6001\u3001\u9636\u6BB5\u548C\u8D44\u6E90\u89D2\u8272\u4E0D\u80FD\u4E3A\u7A7A\u3002");
-        return;
+      if (this.saving) return;
+      error.setText("");
+      const result = { status: status.getValue(), stage: stage.getValue(), researchRole: role.value.trim() };
+      for (const [key, control, label] of [["status", status, "\u95EE\u9898\u72B6\u6001"], ["stage", stage, "\u7814\u7A76\u9636\u6BB5"], ["researchRole", role, "\u8D44\u6E90\u89D2\u8272"]]) {
+        if (result[key] !== this.initial[key].trim() && !result[key]) {
+          error.setText(`${label}\u4E0D\u80FD\u4E3A\u7A7A\u3002`);
+          control.focus();
+          return;
+        }
       }
-      await this.submit({ status: status.value.trim(), stage: stage.value.trim(), researchRole: role.value.trim() });
-      this.close();
+      this.saving = true;
+      const controls = [...status.controls, ...stage.controls, role, button];
+      controls.forEach((control) => {
+        control.disabled = true;
+      });
+      try {
+        await this.submit(result);
+        this.saving = false;
+        this.close();
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        this.saving = false;
+        controls.forEach((control) => {
+          control.disabled = false;
+        });
+      }
     };
     status.focus();
   }
@@ -7747,6 +7874,10 @@ var AssociateProblemModal = class extends import_obsidian5.Modal {
     super(app);
     this.problems = problems;
     this.submit = submit;
+    __publicField(this, "saving", false);
+  }
+  close() {
+    if (!this.saving) super.close();
   }
   onOpen() {
     this.contentEl.addClass("rw-modal-form");
@@ -7757,15 +7888,34 @@ var AssociateProblemModal = class extends import_obsidian5.Modal {
     const focus = focusField.createEl("input", { type: "checkbox" });
     const label = focusField.createEl("label", { cls: "rw-form-label", text: "\u540C\u65F6\u8BBE\u4E3A\u672C\u9636\u6BB5\u7126\u70B9" });
     label.prepend(focus);
-    focusField.createEl("small", { cls: "rw-form-description", text: "\u52FE\u9009\u540E\uFF0C\u8FD9\u4E2A\u95EE\u9898\u4F1A\u51FA\u73B0\u5728\u5F53\u524D\u9636\u6BB5\u7126\u70B9\u533A\u57DF\u3002" });
+    focusField.createEl("small", { cls: "rw-form-description", text: `\u52FE\u9009\u540E\uFF0C\u8FD9\u4E2A\u95EE\u9898\u4F1A\u51FA\u73B0\u5728\u5F53\u524D\u9636\u6BB5\u7126\u70B9\u533A\u57DF\uFF1B\u6BCF\u4E2A\u9879\u76EE\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A\u3002` });
+    const error = this.contentEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
     const button = this.contentEl.createEl("button", { cls: "mod-cta rw-modal-button", text: "\u5173\u8054\u5230\u5F53\u524D\u9879\u76EE" });
     button.onclick = async () => {
+      if (this.saving) return;
+      error.setText("");
       if (!select.value) {
-        new import_obsidian5.Notice("\u6CA1\u6709\u53EF\u5173\u8054\u7684\u95EE\u9898\u3002");
+        error.setText("\u6CA1\u6709\u53EF\u5173\u8054\u7684\u95EE\u9898\u3002");
         return;
       }
-      await this.submit(select.value, focus.checked);
-      this.close();
+      this.saving = true;
+      const controls = [select, focus, button];
+      controls.forEach((control) => {
+        control.disabled = true;
+      });
+      try {
+        await this.submit(select.value, focus.checked);
+        this.saving = false;
+        this.close();
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        this.saving = false;
+        controls.forEach((control) => {
+          control.disabled = false;
+        });
+      }
     };
   }
   onClose() {
@@ -7893,6 +8043,42 @@ function createAssociationPicker(container, options) {
   return { root, getValue: () => [...selected] };
 }
 
+// src/model/capture-directories.ts
+var CAPTURE_KINDS = ["paper", "idea", "note"];
+function validateCaptureDirectory(value) {
+  if (!value || /[\\\u0000-\u001f\u007f]/.test(value) || /^(\/|~(?:\/|$)|[a-z][a-z\d+.-]*:)/i.test(value) || value.split("/").some((segment) => !segment.trim() || segment === "." || segment === ".." || /^\.obsidian/i.test(segment))) {
+    throw new Error("\u8BF7\u586B\u5199 Vault \u6839\u76EE\u5F55\u4E0B\u7684\u76F8\u5BF9\u76EE\u5F55\uFF0C\u4E0D\u80FD\u5305\u542B\u7EDD\u5BF9\u8DEF\u5F84\u3001\u7A7A\u8DEF\u5F84\u6BB5\u3001..\u3001\u53CD\u659C\u6760\u6216 Obsidian \u914D\u7F6E\u76EE\u5F55\u3002");
+  }
+}
+function parseDirectoryDraft(value) {
+  const directories = value.split(",").map((path) => path.trim()).filter(Boolean);
+  directories.forEach(validateCaptureDirectory);
+  return [...new Set(directories)];
+}
+function safeDirectories(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.filter((path) => typeof path === "string").map((path) => path.trim()).filter((path) => {
+    try {
+      validateCaptureDirectory(path);
+      return true;
+    } catch {
+      return false;
+    }
+  }))];
+}
+function normalizeCaptureDirectories(value) {
+  const map2 = value && typeof value === "object" ? value : {};
+  return { paper: safeDirectories(map2.paper), idea: safeDirectories(map2.idea), note: safeDirectories(map2.note) };
+}
+function captureDestinations(kind, configured, fallback) {
+  const directories = normalizeCaptureDirectories(configured)[kind];
+  return directories.length ? directories : safeDirectories(fallback);
+}
+function effectiveInputDirectories(configured, fallback) {
+  const normalized = normalizeCaptureDirectories(configured);
+  return [.../* @__PURE__ */ new Set([...safeDirectories(fallback), ...CAPTURE_KINDS.flatMap((kind) => normalized[kind])])];
+}
+
 // src/ui/modals/inbox-capture-modal.ts
 var InboxCaptureModal = class extends import_obsidian8.Modal {
   constructor(app, options) {
@@ -7912,8 +8098,38 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
     title.name = "title";
     const kind = createModalField(form, { key: "captureKind", control: "select" }).input;
     for (const [value, label] of [["idea", "\u60F3\u6CD5"], ["paper", "\u8BBA\u6587"], ["note", "\u7B14\u8BB0"]]) kind.createEl("option", { value, text: label });
-    kind.value = this.options.kind ?? (this.options.mode === "reference" ? "note" : "idea");
+    const preferred = this.options.kind ?? (this.options.mode === "reference" ? "note" : "idea");
+    const configured = this.options.directories();
+    kind.value = configured[preferred].length ? preferred : CAPTURE_KINDS.find((value) => configured[value].length) ?? preferred;
     kind.name = "kind";
+    const directory = createModalField(form, { key: "captureDirectory", control: "select", required: true }).input;
+    directory.name = "directory";
+    const directoryHint = directory.parentElement.createEl("small", { cls: "rw-form-description rw-capture-destination" });
+    directoryHint.setAttribute("aria-live", "polite");
+    const directoryMessage = directory.parentElement.createDiv({ cls: "rw-form-error" });
+    directoryMessage.setAttribute("aria-live", "polite");
+    const showDirectory = () => {
+      directoryHint.setText(directory.value ? `\u4FDD\u5B58\u5230\uFF1A${directory.value}` : "");
+    };
+    const updateDirectories = (requireReselection = false) => {
+      const previous = directory.value;
+      const choices = this.options.directories()[kind.value] ?? [];
+      directory.empty();
+      directoryMessage.setText("");
+      if (!choices.length) {
+        directory.createEl("option", { value: "", text: "\u5C1A\u672A\u914D\u7F6E\u4FDD\u5B58\u76EE\u5F55" });
+        directoryMessage.setText("\u8BF7\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u8BE5\u7C7B\u578B\u7684\u4FDD\u5B58\u76EE\u5F55\u6216\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u3002");
+      } else {
+        if (requireReselection && !choices.includes(previous)) directory.createEl("option", { value: "", text: "\u76EE\u5F55\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9" });
+        choices.forEach((value) => directory.createEl("option", { value, text: value }));
+      }
+      directory.value = choices.includes(previous) ? previous : requireReselection ? "" : choices[0] ?? "";
+      directory.disabled = !choices.length;
+      showDirectory();
+    };
+    kind.onchange = () => updateDirectories();
+    directory.onchange = showDirectory;
+    updateDirectories();
     let selectedNote;
     if (this.options.mode === "reference") {
       const group = form.createDiv({ cls: "rw-form-field" });
@@ -7965,6 +8181,16 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
         error.setText("\u8BF7\u9009\u62E9\u8981\u5F15\u7528\u7684\u539F\u7B14\u8BB0\u3002");
         return;
       }
+      if (!CAPTURE_KINDS.includes(kind.value)) {
+        error.setText("\u8BF7\u9009\u62E9\u6709\u6548\u7684\u8D44\u6599\u7C7B\u578B\u3002");
+        return;
+      }
+      if (!directory.value || !this.options.directories()[kind.value].includes(directory.value)) {
+        updateDirectories(true);
+        error.setText("\u8BF7\u9009\u62E9\u8BE5\u7C7B\u578B\u5F53\u524D\u5DF2\u914D\u7F6E\u7684\u4FDD\u5B58\u76EE\u5F55\u3002");
+        directory.focus();
+        return;
+      }
       this.saving = true;
       const controls = Array.from(form.querySelectorAll("input,textarea,select,button"));
       const disabled = controls.map((control) => control.disabled);
@@ -7972,7 +8198,7 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
         control.disabled = true;
       });
       try {
-        await this.options.submit({ title: title.value.trim(), kind: kind.value, content: content.value.trim(), sourceValue: selectedNote ? `[[${selectedNote.path}]]` : source2?.value.trim() ?? "", projects: projects.getValue(), problems: problems.getValue() });
+        await this.options.submit({ title: title.value.trim(), kind: kind.value, directory: directory.value, content: content.value.trim(), sourceValue: selectedNote ? `[[${selectedNote.path}]]` : source2?.value.trim() ?? "", projects: projects.getValue(), problems: problems.getValue() });
         this.saving = false;
         this.close();
       } catch (reason) {
@@ -7982,6 +8208,7 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
         controls.forEach((control, index) => {
           control.disabled = disabled[index];
         });
+        updateDirectories(true);
       }
     };
     save.onclick = () => void submit();
@@ -8067,10 +8294,11 @@ function preserveCaptureContent(raw, content, placedInBody) {
   return raw + (raw.endsWith("\n") ? "\n" : "\n\n") + "## \u5907\u6CE8\n\n" + notes + "\n";
 }
 async function createInboxEntry(app, input, directory, templatePaths = {}) {
-  if (!directory?.trim()) throw new Error("\u8BF7\u5148\u914D\u7F6E\u5F85\u8BA8\u8BBA\u8F93\u5165\u76EE\u5F55\u3002");
+  if (!directory?.trim()) throw new Error("\u8BF7\u5148\u914D\u7F6E\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55\u3002");
+  validateCaptureDirectory(directory);
   validateMarkdownPath(`${directory}/entry.md`);
   const folder = app.vault.getAbstractFileByPath(directory);
-  if (!folder || !("children" in folder)) throw new Error("\u914D\u7F6E\u7684\u5F85\u8BA8\u8BBA\u8F93\u5165\u76EE\u5F55\u4E0D\u5B58\u5728\uFF0C\u8BF7\u5148\u521B\u5EFA\u8BE5\u76EE\u5F55\u3002");
+  if (!folder || !("children" in folder)) throw new Error("\u914D\u7F6E\u7684\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55\u4E0D\u5B58\u5728\u6216\u4E0D\u662F\u6587\u4EF6\u5939\uFF0C\u8BF7\u5148\u521B\u5EFA\u8BE5\u76EE\u5F55\u3002");
   const title = input.title.trim();
   if (!title) throw new Error("\u8BF7\u8F93\u5165\u8D44\u6599\u6807\u9898\u3002");
   if (!["paper", "idea", "note"].includes(input.kind)) throw new Error("\u8BF7\u9009\u62E9\u8D44\u6599\u7C7B\u578B\u3002");
@@ -8115,37 +8343,6 @@ function changeInboxState(app, path, expectedHash, status) {
   });
 }
 
-// src/ui/property-model.ts
-var PROPERTY_LABELS = { status: "\u72B6\u6001", stage: "\u7814\u7A76\u9636\u6BB5", research_role: "\u8D44\u6E90\u89D2\u8272", tags: "\u6807\u7B7E", current_gate: "\u5F53\u524D\u95E8\u69DB", next_milestone: "\u4E0B\u4E00\u91CC\u7A0B\u7891" };
-var DEFAULT_CHOICES = {
-  status: ["inbox", "proposed", "active", "exploring", "in-progress", "blocked", "completed", "archived"],
-  stage: ["inbox", "analysis", "evaluation", "decision", "completed"],
-  research_role: ["mainline", "probe", "parked"]
-};
-function getPropertySuggestions(files, entity, field) {
-  const values = parseNotes(files).filter((note) => note.frontmatter.type === entity).flatMap((note) => stringLinks(note.frontmatter[field]));
-  return [.../* @__PURE__ */ new Set([...DEFAULT_CHOICES[field] ?? [], ...values])].sort((a, b) => a.localeCompare(b));
-}
-function saveInlineProperty(app, path, expectedHash, field, value) {
-  if (!Object.prototype.hasOwnProperty.call(PROPERTY_LABELS, field)) return Promise.reject(new Error("\u4E0D\u652F\u6301\u4FEE\u6539\u8BE5\u5B57\u6BB5\u3002"));
-  return writeFrontmatterWithExpectedHash(app, path, expectedHash, (fm) => {
-    if (field === "tags") {
-      if (!Array.isArray(value)) throw new Error("\u6807\u7B7E\u5FC5\u987B\u662F\u5217\u8868\u3002");
-      const tags = [...new Set(value.map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean))];
-      if (tags.some((tag) => /\s/.test(tag))) throw new Error("\u6807\u7B7E\u4E0D\u80FD\u5305\u542B\u7A7A\u683C\u3002");
-      fm.tags = tags;
-      return;
-    }
-    if (typeof value !== "string") throw new Error("\u8BF7\u8F93\u5165\u6587\u672C\u503C\u3002");
-    const text = value.trim();
-    if (field === "current_gate" || field === "next_milestone") {
-      const other = field === "current_gate" ? fm.next_milestone : fm.current_gate;
-      if (!text && !(typeof other === "string" && other.trim())) throw new Error("\u5F53\u524D\u95E8\u69DB\u4E0E\u4E0B\u4E00\u91CC\u7A0B\u7891\u81F3\u5C11\u4FDD\u7559\u4E00\u9879\u3002");
-    } else if (!text) throw new Error(`${PROPERTY_LABELS[field]}\u4E0D\u80FD\u4E3A\u7A7A\u3002`);
-    fm[field] = text;
-  });
-}
-
 // src/ui/components/property-editor.ts
 var activeEditors = /* @__PURE__ */ new WeakMap();
 function openPropertyEditor(anchor, options) {
@@ -8180,6 +8377,7 @@ function openPropertyEditor(anchor, options) {
   let saving = false;
   let closed = false;
   let highlighted = -1;
+  let filtering = false;
   const close = () => {
     if (closed || saving) return;
     closed = true;
@@ -8234,7 +8432,7 @@ function openPropertyEditor(anchor, options) {
       };
     }
     if (options.mode !== "text") {
-      const query = input.value.trim().toLocaleLowerCase();
+      const query = filtering ? input.value.trim().toLocaleLowerCase() : "";
       const choices = [.../* @__PURE__ */ new Set([...typeof options.value === "string" && options.value ? [options.value] : [], ...options.choices])];
       for (const choice of choices.filter((item) => item.toLocaleLowerCase().includes(query) && (options.mode !== "tags" || !tags.includes(item))).slice(0, 30)) {
         const button = list.createEl("button", { cls: "rw-property-option", text: choice, attr: { role: "option", "aria-selected": "false" } });
@@ -8287,7 +8485,10 @@ function openPropertyEditor(anchor, options) {
     if (options.mode === "tags" && input.value.trim()) addTag(input.value);
     void commit(options.mode === "tags" ? tags : input.value);
   };
-  input.oninput = render;
+  input.oninput = () => {
+    filtering = true;
+    render();
+  };
   root.onclick = (event) => event.stopPropagation();
   doc.addEventListener("pointerdown", outside, true);
   doc.addEventListener("keydown", keydown);
@@ -8634,6 +8835,71 @@ function attachColumnLayout(root, initial, commit) {
   };
 }
 
+// src/ui/workbench-navigation.ts
+var clone = (location) => JSON.parse(JSON.stringify(location));
+var route = (location) => JSON.stringify([location.state.projectPath, location.state.panel, location.state.inboxAssociation]);
+var WorkbenchNavigation = class {
+  constructor() {
+    __publicField(this, "past", []);
+    __publicField(this, "future", []);
+  }
+  get canGoBack() {
+    return this.past.length > 0;
+  }
+  get canGoForward() {
+    return this.future.length > 0;
+  }
+  back() {
+    const value = this.past.at(-1);
+    return value ? clone(value) : void 0;
+  }
+  forward() {
+    const value = this.future.at(-1);
+    return value ? clone(value) : void 0;
+  }
+  visit(current, next) {
+    if (route(current) === route(next)) return false;
+    if (this.past.length && route(this.past.at(-1)) === route(next)) {
+      this.past.pop();
+      this.future.push(clone(current));
+    } else if (this.future.length && route(this.future.at(-1)) === route(next)) {
+      this.future.pop();
+      this.past.push(clone(current));
+    } else {
+      this.past.push(clone(current));
+      this.future.length = 0;
+    }
+    if (this.past.length > 50) this.past.shift();
+    if (this.future.length > 50) this.future.shift();
+    return true;
+  }
+};
+function restoreWorkbenchLocation(value, fallback) {
+  const next = clone(fallback);
+  if (!value || typeof value !== "object") return next;
+  const saved = value;
+  for (const key of ["projectPath", "query"]) if (typeof saved[key] === "string") next.state[key] = saved[key];
+  for (const key of ["fullText", "includeArchived"]) if (typeof saved[key] === "boolean") next.state[key] = saved[key];
+  for (const key of ["expandedNextSteps", "status", "stage", "researchRole", "sources"]) if (Array.isArray(saved[key])) next.state[key] = saved[key].filter((item) => typeof item === "string");
+  if (["workspace", "goals", "records", "inbox", "project-note"].includes(String(saved.panel))) next.state.panel = saved.panel;
+  if (saved.problemFilter === "all" || saved.problemFilter === "focus") next.state.problemFilter = saved.problemFilter;
+  if (["comfortable", "standard", "compact"].includes(String(saved.density))) next.state.density = saved.density;
+  if (["pending", "processed", "all"].includes(String(saved.inboxView))) next.state.inboxView = saved.inboxView;
+  if (["paper", "idea", "note", "all"].includes(String(saved.inboxKind))) next.state.inboxKind = saved.inboxKind;
+  const association = saved.inboxAssociation;
+  if (association === null) next.state.inboxAssociation = null;
+  else if (association && ["project", "problem"].includes(String(association.kind)) && typeof association.path === "string") next.state.inboxAssociation = { kind: association.kind, path: association.path };
+  if (typeof saved.scrollTop === "number" && Number.isFinite(saved.scrollTop)) next.scrollTop = Math.max(0, saved.scrollTop);
+  return next;
+}
+
+// src/ui/project-focus-writes.ts
+function setProjectProblemFocus(app, projectPath, problemPath, focused, expectedHash, files = app.vault.getMarkdownFiles()) {
+  return writeFrontmatterWithExpectedHash(app, projectPath, expectedHash, (frontmatter) => {
+    frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, focused, files);
+  });
+}
+
 // src/ui/workbench-view.ts
 var VIEW_TYPE_RESEARCH_WORKBENCH = "research-workbench";
 var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
@@ -8641,6 +8907,8 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     super(leaf);
     this.columnStorage = columnStorage;
     __publicField(this, "dataScope");
+    __publicField(this, "captureDirectories");
+    __publicField(this, "inputFallback");
     __publicField(this, "columnPreferences");
     __publicField(this, "templatePaths");
     __publicField(this, "columnController");
@@ -8663,10 +8931,14 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     __publicField(this, "renderPending", false);
     __publicField(this, "eventDisposers", []);
     __publicField(this, "workbenchLeaf");
+    __publicField(this, "navigation", true);
+    __publicField(this, "pageHistory", new WorkbenchNavigation());
     __publicField(this, "projectPath", "");
     __publicField(this, "state", { ...DEFAULT_WORKBENCH_STATE, projectPath: this.projectPath });
     this.workbenchLeaf = leaf;
-    this.dataScope = resolveDataScope(dataScope);
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories);
+    this.inputFallback = dataScope.inputDirectories ?? [];
+    this.dataScope = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
     this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences);
     this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
   }
@@ -8678,6 +8950,41 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
   }
   getIcon() {
     return "layout-dashboard";
+  }
+  getState() {
+    return { ...this.location().state, scrollTop: this.contentEl.scrollTop };
+  }
+  async setState(value, result) {
+    const current = this.location();
+    const next = restoreWorkbenchLocation(value, current);
+    if (JSON.stringify(current) === JSON.stringify(next)) {
+      result.history = false;
+      await super.setState(value, result);
+      return;
+    }
+    result.history = this.pageHistory.visit(current, next);
+    const rebuild = next.state.projectPath !== this.projectPath || next.state.includeArchived !== this.state.includeArchived;
+    this.closePropertyEditor?.();
+    if (this.queryRenderTimer !== void 0) clearTimeout(this.queryRenderTimer);
+    this.queryRenderTimer = void 0;
+    this.state = next.state;
+    this.projectPath = next.state.projectPath;
+    if (rebuild) this.rebuildCachedSnapshot();
+    this.renderCurrent();
+    this.contentEl.scrollTop = next.scrollTop;
+    await super.setState(value, result);
+  }
+  location() {
+    return { state: JSON.parse(JSON.stringify(this.state)), scrollTop: this.contentEl.scrollTop };
+  }
+  navigate(patch) {
+    this.navigateTo({ state: { ...this.state, ...patch }, scrollTop: 0 });
+  }
+  navigateTo(location) {
+    if (!location) return;
+    const state = { ...location.state, scrollTop: location.scrollTop };
+    const task = typeof this.workbenchLeaf.setViewState === "function" ? this.workbenchLeaf.setViewState({ type: VIEW_TYPE_RESEARCH_WORKBENCH, state }) : this.setState(state, { history: false });
+    void task.catch((error) => new import_obsidian10.Notice("\u65E0\u6CD5\u5207\u6362\u5DE5\u4F5C\u53F0\u9875\u9762\uFF1A" + String(error)));
   }
   async onOpen() {
     if (this.opened) return;
@@ -8749,17 +9056,24 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     this.queryRenderTimer = void 0;
   }
   setDataScope(dataScope) {
-    const next = resolveDataScope(dataScope);
-    if (JSON.stringify(next) === JSON.stringify(this.dataScope)) return;
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories);
+    this.inputFallback = dataScope.inputDirectories ?? [];
+    const next = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
+    const signature = (scope) => JSON.stringify(Object.entries(scope).map(([key, roots]) => [key, [...roots].sort()]));
+    const changed = signature(next) !== signature(this.dataScope);
     this.dataScope = next;
-    void this.refresh();
+    if (changed) void this.refresh();
   }
   setColumnPreferences(value) {
     this.columnPreferences = normalizeColumnPreferences(value);
     this.columnController?.update(this.columnPreferences);
   }
   setTemplatePaths(value) {
-    this.templatePaths = normalizeTemplatePaths(value);
+    const next = normalizeTemplatePaths(value);
+    const signature = (paths) => JSON.stringify([...new Set(Object.values(paths).filter((path) => path && isPathInDirectories(path, allDataDirectories(this.dataScope))))].sort());
+    const changed = signature(next) !== signature(this.templatePaths);
+    this.templatePaths = next;
+    if (changed && this.opened && !this.disposed) void this.refresh();
   }
   isTemplatePath(path) {
     return Object.values(this.templatePaths).some((templatePath) => templatePath === path);
@@ -8860,13 +9174,10 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
   }
   actions() {
     return {
-      selectProject: (path) => {
-        if (path !== this.projectPath) this.state.expandedNextSteps = [];
-        this.projectPath = path;
-        this.state.projectPath = path;
-        this.rebuildCachedSnapshot();
-        this.renderCurrent();
-      },
+      goHome: () => this.navigate({ panel: "workspace", query: "", inboxAssociation: null }),
+      goBack: () => this.navigateTo(this.pageHistory.back()),
+      goForward: () => this.navigateTo(this.pageHistory.forward()),
+      selectProject: (path) => this.navigate({ projectPath: path, panel: "workspace", query: "", inboxAssociation: null, expandedNextSteps: path === this.projectPath ? this.state.expandedNextSteps : [] }),
       setNextStepsExpanded: (path, expanded) => {
         this.state.expandedNextSteps = expanded ? [.../* @__PURE__ */ new Set([...this.state.expandedNextSteps, path])] : this.state.expandedNextSteps.filter((value) => value !== path);
       },
@@ -8878,8 +9189,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
           void this.openGlobalInbox();
           return;
         }
-        this.state.panel = panel;
-        this.renderCurrent();
+        this.navigate({ panel });
       },
       setProblemFilter: (filter) => {
         this.state.problemFilter = filter;
@@ -8910,10 +9220,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
         this.state.fullText = value;
         this.renderCurrent();
       },
-      openProjectNote: () => {
-        this.state.panel = "project-note";
-        this.renderCurrent();
-      },
+      openProjectNote: () => this.navigate({ panel: "project-note" }),
       openProblem: (problem) => void this.openFile(problem.path),
       createProject: () => void this.openProjectWizard(),
       createProblem: () => void this.createProblem(),
@@ -8924,15 +9231,9 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
       associateProblem: () => void this.associateProblem(),
       recordIdea: (context) => void this.openCapture("new", this.captureContext(context)),
       addExistingNote: (context) => void this.openCapture("reference", this.captureContext(context)),
-      openGoals: () => {
-        this.state.panel = "goals";
-        this.renderCurrent();
-      },
+      openGoals: () => this.navigate({ panel: "goals" }),
       editGoals: () => void this.editGoals(),
-      openRecords: () => {
-        this.state.panel = "records";
-        this.renderCurrent();
-      },
+      openRecords: () => this.navigate({ panel: "records" }),
       openPendingInbox: () => void this.openGlobalInbox(),
       openInbox: () => this.viewMaterial("project", this.projectPath),
       archive: (path) => void this.archive(path),
@@ -8953,17 +9254,11 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
         this.state.inboxKind = kind;
         this.renderCurrent();
       },
-      clearInboxAssociation: () => {
-        this.state.inboxAssociation = null;
-        this.renderCurrent();
-      }
+      clearInboxAssociation: () => this.navigate({ inboxAssociation: null })
     };
   }
   viewMaterial(kind, path) {
-    this.state.panel = "inbox";
-    this.state.inboxAssociation = path ? { kind, path } : null;
-    this.state.inboxView = "all";
-    this.renderCurrent();
+    this.navigate({ panel: "inbox", inboxAssociation: path ? { kind, path } : null, inboxView: "all", query: "" });
   }
   renderCurrent() {
     if (this.cachedFiles && !this.disposed) this.render();
@@ -8984,7 +9279,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
       this.columnController = void 0;
       this.columnRoot = void 0;
     }
-    const root = renderWorkbench(this.contentEl, { state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0 }, this.actions());
+    const root = renderWorkbench(this.contentEl, { state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0, navigation: { canGoBack: this.pageHistory.canGoBack, canGoForward: this.pageHistory.canGoForward } }, this.actions());
     if (root !== this.columnRoot) {
       this.columnRoot = root;
       this.columnController = attachColumnLayout(root, this.columnPreferences, (value) => {
@@ -8994,15 +9289,15 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     }
   }
   async openCapture(mode, context = {}) {
-    let directory;
-    try {
-      directory = this.requireDirectory("inputDirectories");
-    } catch (error) {
-      new import_obsidian10.Notice(String(error));
-      return;
-    }
-    new InboxCaptureModal(this.app, { mode, kind: mode === "new" ? "idea" : "note", context, candidates: this.candidates(), submit: async (input) => {
-      const path = await createInboxEntry(this.app, input, directory, this.templatePaths);
+    const directories = () => ({
+      paper: captureDestinations("paper", this.captureDirectories, this.inputFallback),
+      idea: captureDestinations("idea", this.captureDirectories, this.inputFallback),
+      note: captureDestinations("note", this.captureDirectories, this.inputFallback)
+    });
+    new InboxCaptureModal(this.app, { mode, kind: mode === "new" ? "idea" : "note", context, directories, candidates: this.candidates(), submit: async (input) => {
+      if (!CAPTURE_KINDS.includes(input.kind)) throw new Error("\u8BF7\u9009\u62E9\u6709\u6548\u7684\u8D44\u6599\u7C7B\u578B\u3002");
+      if (!input.directory || !directories()[input.kind].includes(input.directory)) throw new Error("\u4FDD\u5B58\u76EE\u5F55\u914D\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u8BE5\u7C7B\u578B\u7684\u4FDD\u5B58\u76EE\u5F55\u3002");
+      const path = await createInboxEntry(this.app, input, input.directory, this.templatePaths);
       await this.refreshAffected(path);
     } }).open();
   }
@@ -9015,7 +9310,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     const expectedHash = sha256(raw);
     const value = field === "tags" ? stringLinks(fm.tags) : typeof fm[field] === "string" ? fm[field] : "";
     this.closePropertyEditor = openPropertyEditor(anchor, {
-      label: PROPERTY_LABELS[field],
+      label: field === "status" ? entity === "problem" ? "\u95EE\u9898\u72B6\u6001" : "\u9879\u76EE\u72B6\u6001" : PROPERTY_LABELS[field],
       mode: field === "tags" ? "tags" : field === "current_gate" || field === "next_milestone" ? "text" : "single",
       value,
       choices: getPropertySuggestions((this.cachedFiles ?? []).filter((item) => isPathInDirectories(item.path, entity === "project" ? this.dataScope.projectDirectories : this.dataScope.problemDirectories)), entity, field),
@@ -9063,17 +9358,13 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     if (file instanceof import_obsidian10.TFile) await this.app.workspace.getLeaf("tab").openFile(file);
   }
   async toggleFocus(problemPath, currentlyFocused) {
-    const project = this.app.vault.getAbstractFileByPath(this.projectPath);
+    const projectPath = this.projectPath;
+    const project = this.app.vault.getAbstractFileByPath(projectPath);
     if (!(project instanceof import_obsidian10.TFile)) return;
-    const raw = await this.app.vault.read(project);
     try {
-      await writeFrontmatterWithExpectedHash(this.app, this.projectPath, sha256(raw), (frontmatter) => {
-        const current = stringLinks(frontmatter.focus_problems);
-        const notes = parseNotes(this.cachedFiles ?? []);
-        const matches = (value) => linkMatches(value, problemPath, notes);
-        frontmatter.focus_problems = currentlyFocused ? current.filter((value) => !matches(value)) : current.some(matches) ? current : [...current, `[[${problemPath}]]`];
-      });
-      await this.refresh();
+      const raw = await this.app.vault.read(project);
+      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw), this.cachedFiles ?? []);
+      await this.refreshAffected(projectPath);
     } catch (error) {
       new import_obsidian10.Notice(String(error));
     }
@@ -9123,19 +9414,24 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
   async editProblem(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof import_obsidian10.TFile)) return;
-    const cache = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-    new EditProblemModal(this.app, { status: String(cache.status ?? "exploring"), stage: String(cache.stage ?? "inbox"), researchRole: String(cache.research_role ?? "mainline") }, async (result) => {
-      try {
-        await writeFrontmatterWithExpectedHash(this.app, path, sha256(await this.app.vault.read(file)), (frontmatter) => {
-          frontmatter.status = result.status;
-          frontmatter.stage = result.stage;
-          frontmatter.research_role = result.researchRole;
-        });
-        await this.refresh();
-      } catch (error) {
-        new import_obsidian10.Notice(String(error));
-      }
-    }).open();
+    try {
+      const raw = await this.app.vault.read(file);
+      if (this.disposed) return;
+      const fm = parseNote({ path, content: raw }).frontmatter;
+      const expectedHash = sha256(raw);
+      const initial = { status: String(fm.status ?? ""), stage: String(fm.stage ?? ""), researchRole: String(fm.research_role ?? "") };
+      new EditProblemModal(this.app, initial, async (result) => {
+        const patch = {};
+        for (const [key, field] of [["status", "status"], ["stage", "stage"], ["researchRole", "research_role"]]) {
+          if (result[key] !== initial[key].trim()) patch[field] = result[key];
+        }
+        if (!Object.keys(patch).length) return;
+        await writeFrontmatterWithExpectedHash(this.app, path, expectedHash, (frontmatter) => Object.assign(frontmatter, patch));
+        await this.refreshAffected(path);
+      }, { status: getPropertySuggestions(this.cachedFiles ?? [], "problem", "status"), stage: getPropertySuggestions(this.cachedFiles ?? [], "problem", "stage") }).open();
+    } catch (error) {
+      new import_obsidian10.Notice(String(error));
+    }
   }
   async editGoals() {
     if (!this.snapshot) return;
@@ -9170,15 +9466,12 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     const files = this.cachedFiles ?? [];
     const current = new Set(this.snapshot?.problems.map((problem) => problem.path) ?? []);
     const candidates = getUnassociatedProblemCandidates(files, current, this.dataScope.problemDirectories);
+    const projectPath = this.projectPath;
     new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => {
-      const project = this.app.vault.getAbstractFileByPath(this.projectPath);
-      if (!(project instanceof import_obsidian10.TFile)) return;
-      try {
-        await linkExistingProblemToProject(this.app, this.projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)) });
-        await this.refresh();
-      } catch (error) {
-        new import_obsidian10.Notice(String(error));
-      }
+      const project = this.app.vault.getAbstractFileByPath(projectPath);
+      if (!(project instanceof import_obsidian10.TFile)) throw new Error("\u9879\u76EE\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\u3002");
+      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)), focusFiles: this.cachedFiles ?? [] });
+      await this.refreshAffected(projectPath);
     }).open();
   }
   async openProjectWizard() {
@@ -9206,7 +9499,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     }
     new ProblemModal(this.app, async (result) => {
       if (!this.snapshot) return;
-      const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: "inbox", stage: "inbox", researchRole: "mainline", focus: false }, this.dataScope, this.templatePaths);
+      const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: "inbox", stage: "inbox", researchRole: "mainline", focus: false }, this.dataScope, this.templatePaths, this.cachedFiles ?? []);
       await this.refresh();
       await this.openFile(path);
     }).open();
@@ -9225,12 +9518,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     }).open();
   }
   async openGlobalInbox() {
-    this.state.panel = "inbox";
-    this.state.inboxAssociation = null;
-    this.state.inboxView = "pending";
-    this.state.inboxKind = "all";
-    this.state.query = "";
-    this.renderCurrent();
+    this.navigate({ panel: "inbox", inboxAssociation: null, inboxView: "pending", inboxKind: "all", query: "" });
   }
   async captureExistingNote() {
     await this.openCapture("reference", {});
@@ -9256,7 +9544,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
 var import_obsidian11 = require("obsidian");
 
 // src/ui/settings-model.ts
-var DEFAULT_SETTINGS = { density: "comfortable", accentMode: "theme", rightRail: "fixed", tagMode: "full", iconStyle: "linear", columnLayout: normalizeColumnPreferences(), templatePaths: DEFAULT_TEMPLATE_PATHS, ...DEFAULT_DATA_SCOPE };
+var DEFAULT_SETTINGS = { density: "comfortable", accentMode: "theme", rightRail: "fixed", tagMode: "full", iconStyle: "linear", columnLayout: normalizeColumnPreferences(), templatePaths: DEFAULT_TEMPLATE_PATHS, captureDirectories: normalizeCaptureDirectories(void 0), ...DEFAULT_DATA_SCOPE };
 
 // src/ui/settings.ts
 var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingTab {
@@ -9270,27 +9558,25 @@ var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingT
     this.containerEl.empty();
     new import_obsidian11.Setting(this.containerEl).setName("Appearance").setHeading();
     new import_obsidian11.Setting(this.containerEl).setName("\u4FE1\u606F\u5BC6\u5EA6").addDropdown((dropdown) => dropdown.addOptions({ comfortable: "\u8212\u9002", standard: "\u6807\u51C6", compact: "\u7D27\u51D1" }).setValue(plugin.settings.density).onChange(async (value) => {
-      plugin.settings.density = value;
-      await plugin.saveSettings();
+      await plugin.saveSettings({ density: value });
     }));
     new import_obsidian11.Setting(this.containerEl).setName("\u5F3A\u8C03\u8272").addDropdown((dropdown) => dropdown.addOptions({ theme: "\u8DDF\u968F Obsidian", indigo: "\u975B\u7D2B" }).setValue(plugin.settings.accentMode).onChange(async (value) => {
-      plugin.settings.accentMode = value;
-      await plugin.saveSettings();
+      await plugin.saveSettings({ accentMode: value });
     }));
     new import_obsidian11.Setting(this.containerEl).setName("\u6807\u7B7E\u663E\u793A").addDropdown((dropdown) => dropdown.addOptions({ full: "\u5B8C\u6574", compact: "\u7D27\u51D1", icon: "\u53EA\u663E\u793A\u56FE\u6807" }).setValue(plugin.settings.tagMode).onChange(async (value) => {
-      plugin.settings.tagMode = value;
-      await plugin.saveSettings();
+      await plugin.saveSettings({ tagMode: value });
     }));
     new import_obsidian11.Setting(this.containerEl).setName("\u56FE\u6807\u98CE\u683C").addDropdown((dropdown) => dropdown.addOptions({ linear: "\u7EBF\u6027", solid: "\u5B9E\u5FC3" }).setValue(plugin.settings.iconStyle).onChange(async (value) => {
-      plugin.settings.iconStyle = value;
-      await plugin.saveSettings();
+      await plugin.saveSettings({ iconStyle: value });
     }));
     new import_obsidian11.Setting(this.containerEl).setName("Templates").setHeading();
     const templateSetting = (name, key) => {
-      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc("Vault \u5185\u76F8\u5BF9 Markdown \u8DEF\u5F84\uFF1B\u7559\u7A7A\u4F7F\u7528\u5185\u7F6E\u6A21\u677F\u3002").addText((text) => text.setValue(plugin.settings.templatePaths[key]).onChange(async (value) => {
-        plugin.settings.templatePaths = normalizeTemplatePaths({ ...plugin.settings.templatePaths, [key]: value });
-        await plugin.saveSettings();
-      }));
+      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc("Vault \u5185\u76F8\u5BF9 Markdown \u8DEF\u5F84\uFF1B\u7559\u7A7A\u4F7F\u7528\u5185\u7F6E\u6A21\u677F\u3002").addText((text) => {
+        text.inputEl.setAttribute("aria-label", name);
+        text.setValue(plugin.settings.templatePaths[key]).onChange(async (value) => {
+          await plugin.saveSettings({ templatePaths: { [key]: normalizeTemplatePaths({ [key]: value })[key] } });
+        });
+      });
     };
     templateSetting("\u9879\u76EE\u6A21\u677F", "project");
     templateSetting("\u95EE\u9898\u6A21\u677F", "problem");
@@ -9299,18 +9585,70 @@ var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingT
     templateSetting("\u60F3\u6CD5\u6A21\u677F", "idea");
     templateSetting("\u7B14\u8BB0\u6A21\u677F", "note");
     new import_obsidian11.Setting(this.containerEl).setName("Data scope").setHeading();
-    const directorySetting = (name, description, key) => {
-      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc(description).addText((text) => text.setValue(plugin.settings[key].join(", ")).onChange(async (value) => {
-        const directories = normalizeDirectoryList(value);
-        plugin.settings[key] = directories;
-        await plugin.saveSettings();
-      }));
+    const scopeKeys = ["projectDirectories", "problemDirectories", "taskDirectories", "inputDirectories", "recordDirectories"];
+    const capture = normalizeCaptureDirectories(plugin.settings.captureDirectories);
+    const drafts = /* @__PURE__ */ new Map();
+    const controls = [];
+    const directorySetting = (name, description, key, initial) => {
+      const draft = { name, value: initial.join(", ") };
+      drafts.set(key, draft);
+      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc(description).addText((text) => {
+        text.inputEl.setAttribute("aria-label", name);
+        controls.push(text.inputEl);
+        text.setValue(draft.value).onChange((value) => {
+          draft.value = value;
+        });
+      });
     };
-    directorySetting("\u9879\u76EE\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u548C\u76D1\u542C\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u9879\u76EE Markdown\u3002\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\u3002", "projectDirectories");
-    directorySetting("\u95EE\u9898\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u95EE\u9898\u3002", "problemDirectories");
-    directorySetting("\u4EFB\u52A1\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u4EFB\u52A1\u3002", "taskDirectories");
-    directorySetting("\u5F85\u8BA8\u8BBA\u8F93\u5165\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u6536\u4EF6\u7BB1\u8F93\u5165\u3002", "inputDirectories");
-    directorySetting("\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u65E5\u671F\u8BB0\u5F55\u3002", "recordDirectories");
+    directorySetting("\u9879\u76EE\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u548C\u76D1\u542C\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u9879\u76EE Markdown\u3002\u8DEF\u5F84\u76F8\u5BF9 Vault \u6839\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\u3002", "projectDirectories", plugin.settings.projectDirectories);
+    directorySetting("\u95EE\u9898\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u95EE\u9898\u3002", "problemDirectories", plugin.settings.problemDirectories);
+    directorySetting("\u4EFB\u52A1\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u4EFB\u52A1\u3002", "taskDirectories", plugin.settings.taskDirectories);
+    directorySetting("\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55", "\u8D44\u6599\u7C7B\u578B\u672A\u5355\u72EC\u914D\u7F6E\u65F6\u4F7F\u7528\u8FD9\u4E9B\u76EE\u5F55\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\u3002", "inputDirectories", plugin.settings.inputDirectories);
+    directorySetting("\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u65E5\u671F\u8BB0\u5F55\u3002", "recordDirectories", plugin.settings.recordDirectories);
+    new import_obsidian11.Setting(this.containerEl).setName("\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55").setHeading();
+    for (const [kind, name] of [["paper", "\u8BBA\u6587\u4FDD\u5B58\u76EE\u5F55"], ["idea", "\u60F3\u6CD5\u4FDD\u5B58\u76EE\u5F55"], ["note", "\u7B14\u8BB0\u4FDD\u5B58\u76EE\u5F55"]]) {
+      directorySetting(name, "\u8BFB\u53D6\u3001\u76D1\u542C\u5E76\u7EDF\u8BA1\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u8D44\u6599\u3002\u586B\u5199 Vault \u6839\u76EE\u5F55\u4E0B\u5DF2\u5B58\u5728\u7684\u76F8\u5BF9\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\uFF0C\u5F55\u5165\u65F6\u53EF\u5207\u6362\u3002\u7559\u7A7A\u6CBF\u7528\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u3002", kind, capture[kind]);
+    }
+    const error = this.containerEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
+    const message = this.containerEl.createDiv();
+    message.setAttribute("role", "status");
+    let saving = false;
+    new import_obsidian11.Setting(this.containerEl).setName("\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E").setDesc("\u7EDF\u4E00\u4FDD\u5B58\u4EE5\u4E0A\u76EE\u5F55\u914D\u7F6E\u5E76\u66F4\u65B0\u5DE5\u4F5C\u53F0\u3002").addButton((button) => button.setButtonText("\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E").setCta().onClick(async () => {
+      if (saving) return;
+      error.setText("");
+      message.setText("");
+      const parsed = /* @__PURE__ */ new Map();
+      for (const [key, draft] of drafts) {
+        try {
+          parsed.set(key, parseDirectoryDraft(draft.value));
+        } catch (reason) {
+          error.setText(`${draft.name}\uFF1A${reason instanceof Error ? reason.message : String(reason)}`);
+          return;
+        }
+      }
+      saving = true;
+      button.setDisabled(true);
+      controls.forEach((control) => {
+        control.disabled = true;
+      });
+      const patch = { captureDirectories: { paper: parsed.get("paper"), idea: parsed.get("idea"), note: parsed.get("note") } };
+      scopeKeys.forEach((key) => {
+        patch[key] = parsed.get(key);
+      });
+      try {
+        await plugin.saveSettings(patch);
+        message.setText("\u76EE\u5F55\u8BBE\u7F6E\u5DF2\u5E94\u7528\u3002");
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        saving = false;
+        button.setDisabled(false);
+        controls.forEach((control) => {
+          control.disabled = false;
+        });
+      }
+    }));
   }
 };
 
@@ -9323,7 +9661,7 @@ var ResearchWorkbenchPlugin = class extends import_obsidian12.Plugin {
   }
   async onload() {
     const loaded = await this.loadData() ?? {};
-    this.settings = { ...DEFAULT_SETTINGS, ...loaded, columnLayout: normalizeColumnPreferences(loaded.columnLayout), templatePaths: normalizeTemplatePaths(loaded.templatePaths) };
+    this.settings = { ...DEFAULT_SETTINGS, ...loaded, columnLayout: normalizeColumnPreferences(loaded.columnLayout), templatePaths: normalizeTemplatePaths(loaded.templatePaths), captureDirectories: normalizeCaptureDirectories(loaded.captureDirectories) };
     this.registerView(VIEW_TYPE_RESEARCH_WORKBENCH, (leaf) => new ResearchWorkbenchView(leaf, this.settings, { preferences: this.settings.columnLayout, templatePaths: this.settings.templatePaths, save: (value) => this.saveColumnPreferences(value) }));
     this.addSettingTab(new ResearchWorkbenchSettingTab(this.app, this));
     this.addCommand({ id: "open-workbench", name: "Open workbench", callback: () => void this.activate() });
@@ -9334,24 +9672,25 @@ var ResearchWorkbenchPlugin = class extends import_obsidian12.Plugin {
     this.addCommand({ id: "open-inbox", name: "Open inbox", callback: () => void this.withView((view) => view.openGlobalInbox()) });
     this.addCommand({ id: "reference-note", name: "Add existing note to inbox", callback: () => void this.withView((view) => view.captureExistingNote()) });
   }
-  writeSettings() {
-    const value = JSON.parse(JSON.stringify(this.settings));
+  saveSettings(patch = {}) {
+    const changes = JSON.parse(JSON.stringify(patch));
     this.settingsWrite = this.settingsWrite.catch(() => {
-    }).then(() => this.saveData(value));
+    }).then(async () => {
+      const next = { ...this.settings, ...changes, templatePaths: normalizeTemplatePaths({ ...this.settings.templatePaths, ...changes.templatePaths }) };
+      await this.saveData(next);
+      this.settings = next;
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
+        if (changes.templatePaths) leaf.view.setTemplatePaths(next.templatePaths);
+        if (["projectDirectories", "problemDirectories", "taskDirectories", "inputDirectories", "recordDirectories", "captureDirectories"].some((key) => key in changes)) leaf.view.setDataScope(next);
+        if (changes.columnLayout) leaf.view.setColumnPreferences(next.columnLayout);
+      }
+    });
     return this.settingsWrite;
   }
-  async saveSettings() {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
-      leaf.view.setDataScope(this.settings);
-      leaf.view.setColumnPreferences(this.settings.columnLayout);
-      leaf.view.setTemplatePaths(this.settings.templatePaths);
-    }
-    await this.writeSettings();
-  }
   async saveColumnPreferences(value) {
-    this.settings.columnLayout = normalizeColumnPreferences(value);
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) leaf.view.setColumnPreferences(this.settings.columnLayout);
-    await this.writeSettings();
+    const preferences = normalizeColumnPreferences(value);
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) leaf.view.setColumnPreferences(preferences);
+    await this.saveSettings({ columnLayout: preferences });
   }
   async withView(action) {
     await this.activate();

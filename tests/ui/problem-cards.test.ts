@@ -20,6 +20,12 @@ function actionSpies() {
 }
 function visibleSteps(root:HTMLElement) {return Array.from(root.querySelectorAll<HTMLElement>('.rw-next-step')).filter(el=>!el.hidden);}
 describe('layered problem cards',()=>{
+ it('exposes a pressed focus toggle outside the secondary menu',()=>{
+  const {root}=setupDom();const actions=actionSpies();renderProblemRow(root,problem,actions);
+  const toggle=root.querySelector<HTMLButtonElement>('[data-action="toggle-focus"]');expect(toggle).not.toBeNull();
+  expect(toggle!.closest('details')).toBeNull();expect(toggle!.getAttribute('aria-pressed')).toBe('true');
+  toggle!.click();expect(actions.toggleFocus).toHaveBeenCalledWith(problem);expect(actions.openProblem).not.toHaveBeenCalled();
+ });
  it('separates overview and actions, preserves checklist state, and expands independently of note navigation',()=>{
   const {root}=setupDom();const actions=actionSpies();renderProblemRow(root,problem,actions,false);
   expect(root.querySelector('.rw-problem-summary')?.textContent).toBe('Independent overview');

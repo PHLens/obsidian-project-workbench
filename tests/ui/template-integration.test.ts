@@ -1,12 +1,22 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceLeaf } from 'obsidian';
-import { setupDom } from '../helpers/dom';
+import { setupDom, flushUi } from '../helpers/dom';
 import { interactiveVault } from '../helpers/interactive-vault';
 vi.mock('obsidian', async () => import('../helpers/obsidian-dom'));
 import { ResearchWorkbenchView } from '../../src/ui/workbench-view';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('template settings in the live workbench', () => {
+  it('removes a newly configured template from the current snapshot without a directory change', async () => {
+    setupDom();
+    const test = interactiveVault({ 'Projects/P.md': '---\ntype: project\ntitle: Actual project\n---\n# P', 'Projects/template.md': '---\ntype: project\ntitle: Template record\n---\n# Template' });
+    const view = new ResearchWorkbenchView({ app: test.app } as unknown as WorkspaceLeaf, { projectDirectories: ['Projects'] });
+    await view.onOpen(); expect(view.contentEl.textContent).toContain('Template record'); test.read.mockClear();
+    view.setTemplatePaths({ project: 'Projects/template.md' }); await flushUi();
+    expect(view.contentEl.textContent).not.toContain('Template record'); expect(test.read).not.toHaveBeenCalled();
+    view.setTemplatePaths({ project: '' }); await flushUi();
+    expect(view.contentEl.textContent).toContain('Template record'); view.onunload();
+  });
   it('updates template paths without rereading the snapshot or changing the active DOM', async () => {
     setupDom();
     const test = interactiveVault({ 'Projects/P.md': '---\ntype: project\n---\n# P' });

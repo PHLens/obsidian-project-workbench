@@ -16,6 +16,30 @@ const actions=new Proxy({},{get:()=>()=>{}}) as WorkbenchActions;
 const titles=(root:HTMLElement)=>Array.from(root.querySelectorAll('.rw-problem-identity > strong')).map(el=>el.textContent);
 
 describe('Focus-first problem display',()=>{
+ it('removes the displayed focus even when an out-of-scope note has the same basename',async()=>{
+  setupDom();const raw='---\ntype: project\nproblems: ["[[Problems/A.md]]"]\nfocus_problems: ["[[A|Chosen problem]]"]\n---\n# P';
+  const test=interactiveVault({'Outside/A.md':'# Outside note','Projects/P.md':raw,'Problems/A.md':'---\ntype: problem\n---\n# A'});
+  const view=new ResearchWorkbenchView({app:test.app} as unknown as WorkspaceLeaf,{projectDirectories:['Projects'],problemDirectories:['Problems']});await view.onOpen();
+  expect(document.querySelectorAll('.rw-problem-row.is-focus')).toHaveLength(1);test.read.mockClear();
+  document.querySelector<HTMLButtonElement>('.rw-problem-row [data-action=toggle-focus]')!.click();await flushUi();await flushUi();
+  expect(parse(test.contents.get('Projects/P.md')!.match(/^---\n([\s\S]*?)\n---/)![1]).focus_problems).toEqual([]);
+  expect(document.querySelectorAll('.rw-problem-row.is-focus')).toHaveLength(0);
+  expect(test.read.mock.calls.every(([file])=>file.path==='Projects/P.md')).toBe(true);view.onunload();
+ });
+ it('keeps three focuses visible and leaves the project unchanged when a fourth is selected',async()=>{
+  setupDom();const names=['A','B','C','D'];const raw='---\ntype: project\nproblems: '+JSON.stringify(names.map(name=>'[[Problems/'+name+'.md]]'))+'\nfocus_problems: []\n---\n# P';
+  const test=interactiveVault({'Projects/P.md':raw,...Object.fromEntries(names.map(name=>['Problems/'+name+'.md','---\ntype: problem\n---\n# '+name]))});
+  const view=new ResearchWorkbenchView({app:test.app} as unknown as WorkspaceLeaf,{projectDirectories:['Projects'],problemDirectories:['Problems']});await view.onOpen();
+  const row=(name:string)=>Array.from(document.querySelectorAll<HTMLElement>('.rw-problem-row')).find(el=>el.querySelector('.rw-problem-title')?.textContent===name)!;
+  for(const name of ['A','B','C']){row(name).querySelector<HTMLButtonElement>('[data-action=toggle-focus]')!.click();await flushUi();await flushUi();}
+  expect(document.querySelector('.rw-focus-count')?.textContent).toBe('3 / 3');expect(document.querySelectorAll('.rw-problem-row.is-focus')).toHaveLength(3);
+  const before=test.contents.get('Projects/P.md');row('D').querySelector<HTMLButtonElement>('[data-action=toggle-focus]')!.click();await flushUi();
+  expect(test.contents.get('Projects/P.md')).toBe(before);
+  row('B').querySelector<HTMLButtonElement>('[data-action=toggle-focus]')!.click();await flushUi();await flushUi();
+  expect(document.querySelector('.rw-focus-count')?.textContent).toBe('2 / 3');
+  row('D').querySelector<HTMLButtonElement>('[data-action=toggle-focus]')!.click();await flushUi();await flushUi();
+  expect(document.querySelector('.rw-focus-count')?.textContent).toBe('3 / 3');expect(row('D').classList.contains('is-focus')).toBe(true);view.onunload();
+ });
  it('stably puts Focus entries first without reordering the input snapshot',()=>{
   const {root}=setupDom();const model=snapshot([problem('Other A',false),problem('Focus B',true),problem('Other C',false),problem('Focus D',true)]);
   renderProblemTable(root,model,{...DEFAULT_WORKBENCH_STATE,projectPath:model.project.path},actions);

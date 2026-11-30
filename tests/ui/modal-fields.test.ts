@@ -3,7 +3,7 @@ import { getModalFieldCopy, getModalFieldAttributes } from '../../src/ui/modals/
 
 describe('workbench modal field copy', () => {
   it('explains research problem properties', () => {
-    expect(getModalFieldCopy('problemStatus')).toMatchObject({ label: '状态', description: expect.stringContaining('生命周期') });
+    expect(getModalFieldCopy('problemStatus')).toMatchObject({ label: '问题状态', description: expect.stringContaining('生命周期') });
     expect(getModalFieldCopy('problemStage')).toMatchObject({ label: '研究阶段', description: expect.stringContaining('阶段') });
     expect(getModalFieldCopy('researchRole')).toMatchObject({ label: '资源角色', description: expect.stringContaining('主线') });
   });

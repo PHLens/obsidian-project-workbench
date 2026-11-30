@@ -3,8 +3,9 @@ import { stringify } from 'yaml';
 import type { InputKind, InboxStatus } from '../model/inbox';
 import { applyFrontmatterPatch, validateMarkdownPath, writeFrontmatterWithExpectedHash, type WriteResult } from './vault-writes';
 import { createConfiguredNote, localDate, templateBody, type TemplatePaths } from './template-renderer';
+import { validateCaptureDirectory } from '../model/capture-directories';
 export interface InboxAssociations { projects: string[]; problems: string[]; }
-export interface InboxCaptureInput extends InboxAssociations { title: string; kind: InputKind; content: string; sourceValue: string; }
+export interface InboxCaptureInput extends InboxAssociations { title: string; kind: InputKind; content: string; sourceValue: string; directory?: string; }
 export function associationLinks(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean).map((value) => value.startsWith('[[') && value.endsWith(']]') ? value : `[[${value}]]`))];
 }
@@ -16,10 +17,11 @@ function preserveCaptureContent(raw: string, content: string, placedInBody: bool
   return raw + (raw.endsWith('\n') ? '\n' : '\n\n') + '## 备注\n\n' + notes + '\n';
 }
 export async function createInboxEntry(app: App, input: InboxCaptureInput, directory: string, templatePaths: Partial<TemplatePaths> = {}): Promise<string> {
-  if (!directory?.trim()) throw new Error('请先配置待讨论输入目录。');
+  if (!directory?.trim()) throw new Error('请先配置资料保存目录。');
+  validateCaptureDirectory(directory);
   validateMarkdownPath(`${directory}/entry.md`);
   const folder = app.vault.getAbstractFileByPath(directory);
-  if (!folder || !('children' in folder)) throw new Error('配置的待讨论输入目录不存在，请先创建该目录。');
+  if (!folder || !('children' in folder)) throw new Error('配置的资料保存目录不存在或不是文件夹，请先创建该目录。');
   const title = input.title.trim();
   if (!title) throw new Error('请输入资料标题。');
   if (!['paper', 'idea', 'note'].includes(input.kind)) throw new Error('请选择资料类型。');

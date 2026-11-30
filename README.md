@@ -48,14 +48,20 @@ To try the plugin in Obsidian:
 1. Open `test-vault` as a Vault.
 2. Install or copy the same `main.js`, `manifest.json`, and `styles.css` into the plugin directory for the active device configuration.
 3. Enable **Project Workbench** in Community Plugins.
-4. In **Project Workbench → Data scope**, configure `Projects`, `Problems`, `Tasks`, `Inputs`, and `Records` for the respective directory fields.
+4. In **Project Workbench → Data scope**, configure `Projects`, `Problems`, `Tasks`, `Inputs`, and `Records` for the respective directory fields, then select **Apply directory settings**.
 5. Run **Open project workbench** from the command palette, select a project, and try the create/edit, focus, filter, and association actions.
 
 ## Directory configuration
 
-Directory lists are empty on first use. Configure the project, problem, task, pending-input, and progress-record directories in the plugin settings. Paths are relative to the vault; multiple directories are separated by commas, and subdirectories are included. New notes are created in the first configured directory for their type. Empty lists disable that data category.
+Directory lists are empty on first use. Configure the project, problem, task, default-material, and progress-record directories in the plugin settings. Paths are relative to the Vault root; multiple directories are separated by commas, and subdirectories are included when reading. Directory edits take effect together after **Apply directory settings**. Invalid paths keep the draft visible without applying any directory changes.
 
-The workbench reads Markdown only in the configured directories. Search and panel changes use the loaded snapshot; changes outside the configured directories do not schedule a reload.
+Under **Material save directories**, configure separate destination lists for papers, ideas, and notes. For example, papers can use `Library/Papers, Library/Reviews`, ideas can use `Ideas`, and notes can use `Notes`. The first directory is the default. The capture dialog shows the selected destination and allows switching among that type's configured directories. An empty per-type list falls back to **Default material directories**. If the preferred initial type has no destination, capture starts with another configured type. Changing types or destinations preserves entered content and associations.
+
+Destination folders must already exist. Absolute paths, traversal, empty path segments, backslashes, and Obsidian configuration directories are rejected. If a destination is removed from settings while capture is open, saving preserves the draft and asks for a current destination. Directory changes affect subsequent captures; existing records stay in place.
+
+The workbench reads Markdown only in the configured directories. Material scope includes the default-material directories and all explicit per-type destinations. Empty directory lists disable the corresponding category; materials remain enabled when any default or per-type root is configured. Search and panel changes use the loaded snapshot; changes outside the configured directories do not schedule a reload. Reordering destinations changes creation defaults without reloading note data.
+
+Include classification destinations in the material directory settings to keep moved records in the workbench and its counts. These settings control both creation destinations and the read/watch scope. Records retain their explicit pending/processed metadata after a move; the notification badge counts pending reviews.
 
 Settings are stored by Obsidian in `<config-dir>/plugins/research-workbench/data.json`, where `<config-dir>` is the vault's active configuration directory. The same location applies to separate desktop and mobile configuration directories. Keep this file local to the vault; distribute only `main.js`, `manifest.json`, and `styles.css` when updating the plugin. Updates preserve existing settings.
 
@@ -75,7 +81,7 @@ When Templater is installed, templates containing `<% ... %>` are executed throu
 
 The Inbox is available before the first project exists. Use **Add material** in the shared header or **New entry** in the Inbox to capture a paper, idea, or note with a title. Project and problem associations are optional during capture and can be added later. Capture from a project or problem starts with that context selected.
 
-Use **Reference existing note** to select a Markdown note from the vault. This creates a reference entry in the configured input directory while preserving the source note. Source directories do not become part of background loading.
+Use **Reference existing note** to select a Markdown note from the vault. This creates a reference entry in the selected material destination while preserving the source note. Source directories do not become part of background loading.
 
 Pending means provisionally valuable material whose value is not fully confirmed. Processed means its value has been confirmed and the source has been organized for traceability. Neither association nor reading progress completes this review. Existing association-oriented labels are displayed as pending until explicit confirmation; stored notes are not bulk-migrated.
 
@@ -85,6 +91,14 @@ Each Inbox entry supports multiple project/problem associations. Association cha
 
 Click problem status, stage, role, or tags to edit that field. Project status, current gate, and next milestone also support direct editing. Pick an existing value or enter a custom one; Escape cancels. Tags support multiple values, and longer goal text uses save/cancel controls. A note changed externally while its editor is open produces a conflict message and preserves the entered value.
 
+Inline selectors show all available choices before typing. The full problem editor uses native dropdowns for status and research stage, including existing custom values; select **Custom…** to enter another value.
+
+**Problem status** (`status`) describes the problem lifecycle; **Research stage** (`stage`) describes its position in the research process. They are labeled separately on cards, editors, and filters. Updating either leaves the other unchanged. The full problem editor reads the current file when opening and saves only changed fields; a later external edit prevents the write and keeps the draft available.
+
+The workbench title and icon return to the current project home. Header **Back** and **Forward** controls restore visited pages, selected projects, material scopes, search/filter values, and scroll positions using the loaded snapshot. Page state also participates in Obsidian view navigation.
+
+Built-in problem notes include a Dataview list under **Reference**. It lists notes whose `problems` property contains the current problem link, across all Vault directories, and excludes notes with `type: project`. Rendering this list requires the Dataview plugin.
+
 ## Adjustable columns and problem cards
 
 Drag the separators to adjust navigation and context widths. Focus a separator and use the arrow keys to resize it; Home or a double click restores its default width. Header controls collapse either side and restore it, and the focus control temporarily shows only the main area. Requested widths and visibility are stored in the active configuration's local `data.json`.
@@ -92,6 +106,10 @@ Drag the separators to adjust navigation and context widths. Focus a separator a
 Narrow panes show the side columns as drawers. Open them from the header, close with Escape or an outside tap, and return to the saved column layout when more space is available.
 
 Each problem card separates its overview, editable properties, Next Step, and footer actions. Focused problems stay first. The Next Step preview shows three entries and expands to the full list, preserving source order and completion states. It reads checklist, bullet, and numbered entries under `## Next Step`, `## Next Steps`, or `## 下一步`. The preview is read-only; **Original note** opens the current source section for editing. Default problem search covers the overview and every Next Step entry.
+
+Problems remain a vertical list. Within each card, the overview and properties share the left column while Next Step occupies the right column when space permits. The identity row and footer span the card. Resizing the surrounding columns can return narrow cards to a single column; long content wraps without truncation.
+
+Use the visible **Set focus / Remove focus** button on each problem card. Each project supports up to three simultaneous focus problems, and the focus panel displays the current count. At the limit, remove a focus before adding another. The same limit applies when associating or creating a problem with focus enabled. Existing selections remain intact, and removing a focus is always allowed.
 
 ## Build output
 
