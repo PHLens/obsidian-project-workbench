@@ -7411,6 +7411,10 @@ function localDate(date = /* @__PURE__ */ new Date()) {
 function templateUsesTemplater(raw) {
   return /<%[\s\S]*?%>/.test(raw);
 }
+function templateBody(raw) {
+  const header = raw.match(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
+  return header ? raw.slice(header[0].length) : raw;
+}
 function normalizeTemplatePaths(value) {
   const source2 = value && typeof value === "object" ? value : {};
   const result = { ...DEFAULT_TEMPLATE_PATHS };
@@ -7461,7 +7465,7 @@ async function createConfiguredNote(app, templatePath, directory, filename, vari
   if (!templateUsesTemplater(raw)) {
     const content = renderTemplate(raw, variables);
     frontmatterIsValid(content);
-    return { path: directory + "/" + filename + ".md", content, usedTemplater: false };
+    return { path: directory + "/" + filename + ".md", content, usedTemplater: false, captureContentInBody: templateBody(raw).includes("{{content}}") };
   }
   const pluginManager = app.plugins;
   const plugin = pluginManager?.getPlugin?.("templater-obsidian") ?? pluginManager?.plugins?.["templater-obsidian"];
@@ -8055,6 +8059,13 @@ var InboxAssociationsModal = class extends import_obsidian9.Modal {
 function associationLinks(values) {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean).map((value) => value.startsWith("[[") && value.endsWith("]]") ? value : `[[${value}]]`))];
 }
+function preserveCaptureContent(raw, content, placedInBody) {
+  const notes = content.trim();
+  if (!notes || placedInBody) return raw;
+  const body = "\n" + templateBody(raw).replace(/\r\n/g, "\n") + "\n";
+  if (body.includes("\n" + notes.replace(/\r\n/g, "\n") + "\n")) return raw;
+  return raw + (raw.endsWith("\n") ? "\n" : "\n\n") + "## \u5907\u6CE8\n\n" + notes + "\n";
+}
 async function createInboxEntry(app, input, directory, templatePaths = {}) {
   if (!directory?.trim()) throw new Error("\u8BF7\u5148\u914D\u7F6E\u5F85\u8BA8\u8BBA\u8F93\u5165\u76EE\u5F55\u3002");
   validateMarkdownPath(`${directory}/entry.md`);
@@ -8068,6 +8079,7 @@ async function createInboxEntry(app, input, directory, templatePaths = {}) {
   let path = `${directory}/${basename2}.md`;
   for (let suffix = 2; app.vault.getAbstractFileByPath(path); suffix++) path = `${directory}/${basename2} (${suffix}).md`;
   validateMarkdownPath(path);
+  const targetBasename = path.split("/").pop().slice(0, -3);
   const fields = { type: "inbox", title, input_kind: input.kind, pending: true, processing_status: "pending", projects: associationLinks(input.projects), problems: associationLinks(input.problems), source: input.sourceValue.trim() };
   const builtIn = ["---", stringify3(fields).trim(), "---", "# " + title, "", input.content.trim(), ""].join(String.fromCharCode(10));
   const template = templatePaths[input.kind];
@@ -8078,8 +8090,8 @@ async function createInboxEntry(app, input, directory, templatePaths = {}) {
   };
   const projectRef = linkContext(input.projects), problemRef = linkContext(input.problems);
   if (template) {
-    const rendered = await createConfiguredNote(app, template, directory, basename2, { title, name: title, content: input.content.trim(), kind: input.kind, source: input.sourceValue.trim(), project: projectRef.title, projectPath: projectRef.path, problem: problemRef.title, problemPath: problemRef.path, goal: "", question: "", status: "pending", stage: "", researchRole: "", date: localDate() }, builtIn);
-    const next = applyFrontmatterPatch(rendered.content, fields);
+    const rendered = await createConfiguredNote(app, template, directory, targetBasename, { title, name: title, content: input.content.trim(), kind: input.kind, source: input.sourceValue.trim(), project: projectRef.title, projectPath: projectRef.path, problem: problemRef.title, problemPath: problemRef.path, goal: "", question: "", status: "pending", stage: "", researchRole: "", date: localDate() }, builtIn);
+    const next = preserveCaptureContent(applyFrontmatterPatch(rendered.content, fields), input.content, rendered.captureContentInBody === true);
     if (rendered.usedTemplater) {
       const file = app.vault.getFileByPath(rendered.path);
       if (!file) throw new Error("\u65E0\u6CD5\u53D6\u5F97\u6A21\u677F\u521B\u5EFA\u7684 Inbox \u6587\u4EF6\u3002");

@@ -2,11 +2,18 @@ import type { App } from 'obsidian';
 import { stringify } from 'yaml';
 import type { InputKind, InboxStatus } from '../model/inbox';
 import { applyFrontmatterPatch, validateMarkdownPath, writeFrontmatterWithExpectedHash, type WriteResult } from './vault-writes';
-import { createConfiguredNote, localDate, readTemplate, type TemplatePaths } from './template-renderer';
+import { createConfiguredNote, localDate, templateBody, type TemplatePaths } from './template-renderer';
 export interface InboxAssociations { projects: string[]; problems: string[]; }
 export interface InboxCaptureInput extends InboxAssociations { title: string; kind: InputKind; content: string; sourceValue: string; }
 export function associationLinks(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter(Boolean).map((value) => value.startsWith('[[') && value.endsWith(']]') ? value : `[[${value}]]`))];
+}
+function preserveCaptureContent(raw: string, content: string, placedInBody: boolean): string {
+  const notes = content.trim();
+  if (!notes || placedInBody) return raw;
+  const body = '\n' + templateBody(raw).replace(/\r\n/g, '\n') + '\n';
+  if (body.includes('\n' + notes.replace(/\r\n/g, '\n') + '\n')) return raw;
+  return raw + (raw.endsWith('\n') ? '\n' : '\n\n') + '## 备注\n\n' + notes + '\n';
 }
 export async function createInboxEntry(app: App, input: InboxCaptureInput, directory: string, templatePaths: Partial<TemplatePaths> = {}): Promise<string> {
   if (!directory?.trim()) throw new Error('请先配置待讨论输入目录。');
@@ -21,14 +28,15 @@ export async function createInboxEntry(app: App, input: InboxCaptureInput, direc
   let path = `${directory}/${basename}.md`;
   for (let suffix = 2; app.vault.getAbstractFileByPath(path); suffix++) path = `${directory}/${basename} (${suffix}).md`;
   validateMarkdownPath(path);
+  const targetBasename = path.split('/').pop()!.slice(0, -3);
   const fields = { type: 'inbox', title, input_kind: input.kind, pending: true, processing_status: 'pending', projects: associationLinks(input.projects), problems: associationLinks(input.problems), source: input.sourceValue.trim() };
   const builtIn = ['---', stringify(fields).trim(), '---', '# ' + title, '', input.content.trim(), ''].join(String.fromCharCode(10));
   const template = templatePaths[input.kind];
   const linkContext = (values: string[]) => { const value = values.find((item) => item.trim()); const path = value?.replace(/^\[\[/, '').replace(/\]\]$/, '') ?? ''; return { path, title: path.split('/').pop()?.replace(/\.md$/, '') ?? '' }; };
   const projectRef = linkContext(input.projects), problemRef = linkContext(input.problems);
   if (template) {
-    const rendered = await createConfiguredNote(app, template, directory, basename, { title, name: title, content: input.content.trim(), kind: input.kind, source: input.sourceValue.trim(), project: projectRef.title, projectPath: projectRef.path, problem: problemRef.title, problemPath: problemRef.path, goal: '', question: '', status: 'pending', stage: '', researchRole: '', date: localDate() }, builtIn);
-    const next = applyFrontmatterPatch(rendered.content, fields);
+    const rendered = await createConfiguredNote(app, template, directory, targetBasename, { title, name: title, content: input.content.trim(), kind: input.kind, source: input.sourceValue.trim(), project: projectRef.title, projectPath: projectRef.path, problem: problemRef.title, problemPath: problemRef.path, goal: '', question: '', status: 'pending', stage: '', researchRole: '', date: localDate() }, builtIn);
+    const next = preserveCaptureContent(applyFrontmatterPatch(rendered.content, fields), input.content, rendered.captureContentInBody === true);
     if (rendered.usedTemplater) {
       const file = app.vault.getFileByPath(rendered.path); if (!file) throw new Error('无法取得模板创建的 Inbox 文件。');
       await app.vault.modify(file, next);
