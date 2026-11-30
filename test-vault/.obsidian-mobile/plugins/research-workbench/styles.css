@@ -357,3 +357,8 @@
   .research-workbench.rw-shell .rw-column-separator::after { inset:0 -18px; }
   .research-workbench.rw-shell :is(.rw-column-controls button,.rw-column-close,.rw-next-steps-toggle,.rw-card-menu summary,.rw-problem-footer button) { min-height:44px; }
 }
+
+.research-workbench.rw-shell .rw-progress-entry { padding:14px 0; border-bottom:1px solid var(--rw-border); min-width:0; }
+.research-workbench.rw-shell .rw-progress-entry h3 { margin:5px 0; overflow-wrap:anywhere; }
+.research-workbench.rw-shell .rw-progress-preview { margin:6px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.research-workbench.rw-shell .rw-progress-entry .rw-link-button { margin-top:5px; }

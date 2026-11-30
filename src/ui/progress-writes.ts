@@ -30,11 +30,11 @@ async function ensureFolder(app: App, directory: string): Promise<void> {
     catch (error) { const folder = app.vault.getAbstractFileByPath(path); if (!folder || !('children' in folder)) throw error; }
   }
 }
-async function save(app: App, plan: DailyNotePlan, draft: ProgressDraft): Promise<ProgressSaveResult> {
+async function save(app: App, plan: DailyNotePlan, draft: ProgressDraft, references: Array<{ path: string }>): Promise<ProgressSaveResult> {
   validateDailyNotePlan(plan);
   if (draft.date !== plan.date || draft.time !== plan.time) throw new Error('记录日期或时间与显示的目标不一致。');
   // Validate the draft before creating folders or running a template.
-  appendProgressRecord('', draft, plan.sectionHeading);
+  appendProgressRecord('', draft, plan.sectionHeading, references);
   let file = app.vault.getFileByPath(plan.path), owned: TFile | undefined, initial = '', expandVariables = false;
   if (!file) {
     let rawTemplate = '';
@@ -62,7 +62,7 @@ async function save(app: App, plan: DailyNotePlan, draft: ProgressDraft): Promis
       if (unexpandedTemplate(raw)) throw new Error('日记模板尚未执行完成，请处理模板后重试；进展正文已保留。');
       const prepared = expandVariables ? renderDailyTemplate(raw, plan) : raw;
       validateTemplateFrontmatter(prepared);
-      const result = appendProgressRecord(prepared, draft, plan.sectionHeading); entry = result.entry; return result.content;
+      const result = appendProgressRecord(prepared, draft, plan.sectionHeading, references); entry = result.entry; return result.content;
     });
     if (!entry) throw new Error('未能定位保存的进展记录。');
     return { path: plan.path, entry: { ...entry, path: plan.path } };
@@ -74,10 +74,10 @@ async function save(app: App, plan: DailyNotePlan, draft: ProgressDraft): Promis
     throw error;
   }
 }
-export function saveProgressRecord(app: App, plan: DailyNotePlan, draft: ProgressDraft): Promise<ProgressSaveResult> {
+export function saveProgressRecord(app: App, plan: DailyNotePlan, draft: ProgressDraft, references: Array<{ path: string }> = app.vault.getMarkdownFiles()): Promise<ProgressSaveResult> {
   let queue = writes.get(app); if (!queue) { queue = new Map(); writes.set(app, queue); }
   const previous = queue.get(plan.path) ?? Promise.resolve();
-  const task = previous.catch(() => {}).then(() => save(app, plan, draft));
+  const task = previous.catch(() => {}).then(() => save(app, plan, draft, references));
   queue.set(plan.path, task);
   const clear = () => { if (queue!.get(plan.path) === task) queue!.delete(plan.path); };
   void task.then(clear, clear); return task;

@@ -49,12 +49,39 @@ describe('portable research progress Markdown', () => {
     expect(result.content).not.toMatch(/(?<!\r)\n/);
     expect(result.content).toContain('##### Findings\r\n\r\n```md\r\n## Literal code\r\n```');
   });
+  it('preserves literal metadata and block-ID examples inside fenced content across retries', () => {
+    const body = '```md\n^wb-progress-example\n<!-- workbench-progress {"id":"example","date":"2026-11-30"} -->\n```';
+    const result = appendProgressRecord(original, { ...draft, body });
+    expect(parseProgressEntries(file(result.content))[0].body).toBe(body);
+    expect(appendProgressRecord(result.content, { ...draft, body }).content).toBe(result.content);
+  });
+  it('treats a pasted horizontal-rule fragment as body Markdown rather than file frontmatter', () => {
+    const result = appendProgressRecord(original, { ...draft, body: '---\n# Pasted findings\n---\n\nA complete observation.' });
+    const entry = parseProgressEntries(file(result.content))[0];
+    expect(entry.body).toContain('##### Pasted findings'); expect(entry.body).toContain('A complete observation.');
+  });
   it('reads flat timestamp entries and legacy linked bullets without counting reference or investment text', () => {
     const raw = '## Research\n\n### 09:20 · Prior record\n\nOld body [[Problems/Q]].\n\n- [[Problems/R]] — Discovery\n  - **认识变化**：New model.\n\n> [!note]- Investment\n> ### Not research\n\n### Reference\n[[Problems/Q]]\n';
     const entries = parseProgressEntries(file(raw));
     expect(entries).toHaveLength(2);
     expect(entries[0]).toMatchObject({ title: 'Prior record', time: '09:20', date: '2026-11-30' });
     expect(entries[0].links).toContain('Problems/Q'); expect(entries[1].links).toContain('Problems/R');
+  });
+  it('keeps legacy timestamp headings with problem links separate from the new problem group', () => {
+    const raw = '## Research\n\n### 09:20 · [[Problems/Q]]\n\nOlder observation.\n';
+    const result = appendProgressRecord(raw, draft);
+    const entries = parseProgressEntries(file(result.content));
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({ heading: '09:20 · [[Problems/Q]]', time: '09:20', body: 'Older observation.' });
+    expect(entries[1]).toMatchObject({ id: 'entry-one', time: '14:30', body: draft.body });
+    expect(appendProgressRecord(result.content, draft).content).toBe(result.content);
+  });
+  it('reuses an unambiguous existing short-link group using scoped reference paths', () => {
+    const raw = '## Research\n\n### [[Q]]\n\n#### 09:20\n\nOlder observation.\n';
+    const result = appendProgressRecord(raw, draft, 'Research', [{ path: 'Problems/Q.md' }, { path: 'Problems/R.md' }]);
+    expect(result.content).not.toContain('### [[Problems/Q|Question Q]]');
+    expect(parseProgressEntries(file(result.content))).toHaveLength(2);
+    expect(appendProgressRecord(result.content, draft, 'Research', [{ path: 'Problems/Q.md' }]).content).toBe(result.content);
   });
   it('keeps source dates for custom daily filenames and honors a configured section heading', () => {
     const result = appendProgressRecord('# Day\n\n## Lab Notes\n', draft, 'Lab Notes');

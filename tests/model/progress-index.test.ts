@@ -10,6 +10,19 @@ const draft: ProgressDraft = { id: 'entry-one', date: '2026-11-30', time: '14:30
 const options = { projectDirectories: ['Projects'], problemDirectories: ['Problems'], recordDirectories: ['Journal'] };
 
 describe('individual progress indexing', () => {
+  it('retains problem-only records after Obsidian updates visible links for a renamed problem', () => {
+    const raw = appendProgressRecord('## Research\n', { ...draft, project: undefined }).content.replace('[[Problems/Q|Question Q]]', '[[Problems/Renamed|Question Q]]');
+    const renamedProject = { ...project, content: project.content.replace('Problems/Q.md', 'Problems/Renamed.md') };
+    const renamedQuestion = { ...question, path: 'Problems/Renamed.md' };
+    const snapshot = buildProjectSnapshot([renamedProject, renamedQuestion, { path: 'Journal/2026-11-30.md', content: raw }], project.path, options);
+    expect(snapshot.records).toHaveLength(1); expect(snapshot.records[0].problemPaths).toEqual(['Problems/Renamed.md']);
+  });
+  it('retains project-only records after the associated project is renamed', () => {
+    const raw = appendProgressRecord('## Research\n', { ...draft, problem: undefined }).content.replaceAll('[[Projects/P|Project P]]', '[[Projects/Renamed|Project P]]');
+    const renamedProject = { ...project, path: 'Projects/Renamed.md' };
+    const snapshot = buildProjectSnapshot([renamedProject, question, { path: 'Journal/2026-11-30.md', content: raw }], renamedProject.path, options);
+    expect(snapshot.records).toHaveLength(1); expect(snapshot.records[0].projectPaths).toEqual(['Projects/Renamed.md']);
+  });
   it('projects individual entries with dates, bodies and source locations from custom daily filenames', () => {
     const first = appendProgressRecord('# Day\n\n## Research\n', draft);
     const second = appendProgressRecord(first.content, { ...draft, id: 'entry-two', time: '15:00', title: 'Next result' });

@@ -97,7 +97,7 @@ export class ProgressController {
           const choices = this.candidates();
           const reference = (path: string | undefined, candidates: ProgressReference[], label: string) => { if (!path) return undefined; const selected = candidates.find(candidate => candidate.path === path); if (!selected) throw new Error(label + '已不在配置范围中，请重新选择或清空。'); return selected; };
           const project = reference(input.projectPath, choices.projects, '关联项目'), problem = reference(input.problemPath, choices.problems, '关联问题');
-          const result = await saveProgressRecord(this.app, current, { id, date: current.date, time: current.time, title: input.title, body: input.body, project, problem });
+          const result = await saveProgressRecord(this.app, current, { id, date: current.date, time: current.time, title: input.title, body: input.body, project, problem }, [...choices.projects, ...choices.problems]);
           if (!this.disposed) {
             try { await this.afterSave(result); } catch { new Notice('进展已保存；工作台刷新失败，请重新打开工作台查看。'); }
             this.savedNotice(result, options.sourcePath ?? '');

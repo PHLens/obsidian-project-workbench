@@ -25,7 +25,7 @@ __export(main_exports, {
   default: () => ResearchWorkbenchPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian12 = require("obsidian");
+var import_obsidian16 = require("obsidian");
 
 // src/ui/workbench-view.ts
 var import_obsidian10 = require("obsidian");
@@ -355,7 +355,7 @@ var Directives = class _Directives {
     return tag[0] === "!" ? tag : `!<${tag}>`;
   }
   toString(doc) {
-    const lines = this.yaml.explicit ? [`%YAML ${this.yaml.version || "1.2"}`] : [];
+    const lines2 = this.yaml.explicit ? [`%YAML ${this.yaml.version || "1.2"}`] : [];
     const tagEntries = Object.entries(this.tags);
     let tagNames;
     if (doc && tagEntries.length > 0 && isNode(doc.contents)) {
@@ -371,9 +371,9 @@ var Directives = class _Directives {
       if (handle === "!!" && prefix === "tag:yaml.org,2002:")
         continue;
       if (!doc || tagNames.some((tn) => tn.startsWith(prefix)))
-        lines.push(`%TAG ${handle} ${prefix}`);
+        lines2.push(`%TAG ${handle} ${prefix}`);
     }
-    return lines.join("\n");
+    return lines2.join("\n");
   }
 };
 Directives.defaultYaml = { explicit: false, version: "1.2" };
@@ -1658,22 +1658,22 @@ function stringifyBlockCollection({ comment, items }, ctx, { blockItemPrefix, fl
   const { indent, options: { commentString } } = ctx;
   const itemCtx = Object.assign({}, ctx, { indent: itemIndent, type: null });
   let chompKeep = false;
-  const lines = [];
+  const lines2 = [];
   for (let i = 0; i < items.length; ++i) {
     const item = items[i];
     let comment2 = null;
     if (isNode(item)) {
       if (!chompKeep && item.spaceBefore)
-        lines.push("");
-      addCommentBefore(ctx, lines, item.commentBefore, chompKeep);
+        lines2.push("");
+      addCommentBefore(ctx, lines2, item.commentBefore, chompKeep);
       if (item.comment)
         comment2 = item.comment;
     } else if (isPair(item)) {
       const ik = isNode(item.key) ? item.key : null;
       if (ik) {
         if (!chompKeep && ik.spaceBefore)
-          lines.push("");
-        addCommentBefore(ctx, lines, ik.commentBefore, chompKeep);
+          lines2.push("");
+        addCommentBefore(ctx, lines2, ik.commentBefore, chompKeep);
       }
     }
     chompKeep = false;
@@ -1682,15 +1682,15 @@ function stringifyBlockCollection({ comment, items }, ctx, { blockItemPrefix, fl
       str2 += lineComment(str2, itemIndent, commentString(comment2));
     if (chompKeep && comment2)
       chompKeep = false;
-    lines.push(blockItemPrefix + str2);
+    lines2.push(blockItemPrefix + str2);
   }
   let str;
-  if (lines.length === 0) {
+  if (lines2.length === 0) {
     str = flowChars.start + flowChars.end;
   } else {
-    str = lines[0];
-    for (let i = 1; i < lines.length; ++i) {
-      const line = lines[i];
+    str = lines2[0];
+    for (let i = 1; i < lines2.length; ++i) {
+      const line = lines2[i];
       str += line ? `
 ${indent}${line}` : "\n";
     }
@@ -1713,22 +1713,22 @@ function stringifyFlowCollection({ items }, ctx, { flowChars, itemIndent }) {
   });
   let reqNewline = false;
   let linesAtValue = 0;
-  const lines = [];
+  const lines2 = [];
   for (let i = 0; i < items.length; ++i) {
     const item = items[i];
     let comment = null;
     if (isNode(item)) {
       if (item.spaceBefore)
-        lines.push("");
-      addCommentBefore(ctx, lines, item.commentBefore, false);
+        lines2.push("");
+      addCommentBefore(ctx, lines2, item.commentBefore, false);
       if (item.comment)
         comment = item.comment;
     } else if (isPair(item)) {
       const ik = isNode(item.key) ? item.key : null;
       if (ik) {
         if (ik.spaceBefore)
-          lines.push("");
-        addCommentBefore(ctx, lines, ik.commentBefore, false);
+          lines2.push("");
+        addCommentBefore(ctx, lines2, ik.commentBefore, false);
         if (ik.comment)
           reqNewline = true;
       }
@@ -1745,12 +1745,12 @@ function stringifyFlowCollection({ items }, ctx, { flowChars, itemIndent }) {
     if (comment)
       reqNewline = true;
     let str = stringify(item, itemCtx, () => comment = null);
-    reqNewline || (reqNewline = lines.length > linesAtValue || str.includes("\n"));
+    reqNewline || (reqNewline = lines2.length > linesAtValue || str.includes("\n"));
     if (i < items.length - 1) {
       str += ",";
     } else if (ctx.options.trailingComma) {
       if (ctx.options.lineWidth > 0) {
-        reqNewline || (reqNewline = lines.reduce((sum, line) => sum + line.length + 2, 2) + (str.length + 2) > ctx.options.lineWidth);
+        reqNewline || (reqNewline = lines2.reduce((sum, line) => sum + line.length + 2, 2) + (str.length + 2) > ctx.options.lineWidth);
       }
       if (reqNewline) {
         str += ",";
@@ -1758,35 +1758,35 @@ function stringifyFlowCollection({ items }, ctx, { flowChars, itemIndent }) {
     }
     if (comment)
       str += lineComment(str, itemIndent, commentString(comment));
-    lines.push(str);
-    linesAtValue = lines.length;
+    lines2.push(str);
+    linesAtValue = lines2.length;
   }
   const { start, end } = flowChars;
-  if (lines.length === 0) {
+  if (lines2.length === 0) {
     return start + end;
   } else {
     if (!reqNewline) {
-      const len = lines.reduce((sum, line) => sum + line.length + 2, 2);
+      const len = lines2.reduce((sum, line) => sum + line.length + 2, 2);
       reqNewline = ctx.options.lineWidth > 0 && len > ctx.options.lineWidth;
     }
     if (reqNewline) {
       let str = start;
-      for (const line of lines)
+      for (const line of lines2)
         str += line ? `
 ${indentStep}${indent}${line}` : "\n";
       return `${str}
 ${indent}${end}`;
     } else {
-      return `${start}${fcPadding}${lines.join(" ")}${fcPadding}${end}`;
+      return `${start}${fcPadding}${lines2.join(" ")}${fcPadding}${end}`;
     }
   }
 }
-function addCommentBefore({ indent, options: { commentString } }, lines, comment, chompKeep) {
+function addCommentBefore({ indent, options: { commentString } }, lines2, comment, chompKeep) {
   if (comment && chompKeep)
     comment = comment.replace(/^\n+/, "");
   if (comment) {
     const ic = indentComment(commentString(comment), indent);
-    lines.push(ic.trimStart());
+    lines2.push(ic.trimStart());
   }
 }
 
@@ -2302,11 +2302,11 @@ var binary = {
     if (type !== Scalar.QUOTE_DOUBLE) {
       const lineWidth = Math.max(ctx.options.lineWidth - ctx.indent.length, ctx.options.minContentWidth);
       const n = Math.ceil(str.length / lineWidth);
-      const lines = new Array(n);
+      const lines2 = new Array(n);
       for (let i = 0, o = 0; i < n; ++i, o += lineWidth) {
-        lines[i] = str.substr(o, lineWidth);
+        lines2[i] = str.substr(o, lineWidth);
       }
-      str = lines.join(type === Scalar.BLOCK_LITERAL ? "\n" : " ");
+      str = lines2.join(type === Scalar.BLOCK_LITERAL ? "\n" : " ");
     }
     return stringifyString({ comment, type, value: str }, ctx, onComment, onChompKeep);
   }
@@ -2853,35 +2853,35 @@ var Schema = class _Schema {
 
 // node_modules/yaml/browser/dist/stringify/stringifyDocument.js
 function stringifyDocument(doc, options) {
-  const lines = [];
+  const lines2 = [];
   let hasDirectives = options.directives === true;
   if (options.directives !== false && doc.directives) {
     const dir = doc.directives.toString(doc);
     if (dir) {
-      lines.push(dir);
+      lines2.push(dir);
       hasDirectives = true;
     } else if (doc.directives.docStart)
       hasDirectives = true;
   }
   if (hasDirectives)
-    lines.push("---");
+    lines2.push("---");
   const ctx = createStringifyContext(doc, options);
   const { commentString } = ctx.options;
   if (doc.commentBefore) {
-    if (lines.length !== 1)
-      lines.unshift("");
+    if (lines2.length !== 1)
+      lines2.unshift("");
     const cs = commentString(doc.commentBefore);
-    lines.unshift(indentComment(cs, ""));
+    lines2.unshift(indentComment(cs, ""));
   }
   let chompKeep = false;
   let contentComment = null;
   if (doc.contents) {
     if (isNode(doc.contents)) {
       if (doc.contents.spaceBefore && hasDirectives)
-        lines.push("");
+        lines2.push("");
       if (doc.contents.commentBefore) {
         const cs = commentString(doc.contents.commentBefore);
-        lines.push(indentComment(cs, ""));
+        lines2.push(indentComment(cs, ""));
       }
       ctx.forceBlockIndent = !!doc.comment;
       contentComment = doc.contents.comment;
@@ -2890,36 +2890,36 @@ function stringifyDocument(doc, options) {
     let body = stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
     if (contentComment)
       body += lineComment(body, "", commentString(contentComment));
-    if ((body[0] === "|" || body[0] === ">") && lines[lines.length - 1] === "---") {
-      lines[lines.length - 1] = `--- ${body}`;
+    if ((body[0] === "|" || body[0] === ">") && lines2[lines2.length - 1] === "---") {
+      lines2[lines2.length - 1] = `--- ${body}`;
     } else
-      lines.push(body);
+      lines2.push(body);
   } else {
-    lines.push(stringify(doc.contents, ctx));
+    lines2.push(stringify(doc.contents, ctx));
   }
   if (doc.directives?.docEnd) {
     if (doc.comment) {
       const cs = commentString(doc.comment);
       if (cs.includes("\n")) {
-        lines.push("...");
-        lines.push(indentComment(cs, ""));
+        lines2.push("...");
+        lines2.push(indentComment(cs, ""));
       } else {
-        lines.push(`... ${cs}`);
+        lines2.push(`... ${cs}`);
       }
     } else {
-      lines.push("...");
+      lines2.push("...");
     }
   } else {
     let dc = doc.comment;
     if (dc && chompKeep)
       dc = dc.replace(/^\n+/, "");
     if (dc) {
-      if ((!chompKeep || contentComment) && lines[lines.length - 1] !== "")
-        lines.push("");
-      lines.push(indentComment(commentString(dc), ""));
+      if ((!chompKeep || contentComment) && lines2[lines2.length - 1] !== "")
+        lines2.push("");
+      lines2.push(indentComment(commentString(dc), ""));
     }
   }
-  return lines.join("\n") + "\n";
+  return lines2.join("\n") + "\n";
 }
 
 // node_modules/yaml/browser/dist/doc/Document.js
@@ -3868,17 +3868,17 @@ function resolveBlockScalar(ctx, scalar, onError) {
   if (!header)
     return { value: "", type: null, comment: "", range: [start, start, start] };
   const type = header.mode === ">" ? Scalar.BLOCK_FOLDED : Scalar.BLOCK_LITERAL;
-  const lines = scalar.source ? splitLines(scalar.source) : [];
-  let chompStart = lines.length;
-  for (let i = lines.length - 1; i >= 0; --i) {
-    const content = lines[i][1];
+  const lines2 = scalar.source ? splitLines(scalar.source) : [];
+  let chompStart = lines2.length;
+  for (let i = lines2.length - 1; i >= 0; --i) {
+    const content = lines2[i][1];
     if (content === "" || content === "\r")
       chompStart = i;
     else
       break;
   }
   if (chompStart === 0) {
-    const value2 = header.chomp === "+" && lines.length > 0 ? "\n".repeat(Math.max(1, lines.length - 1)) : "";
+    const value2 = header.chomp === "+" && lines2.length > 0 ? "\n".repeat(Math.max(1, lines2.length - 1)) : "";
     let end2 = start + header.length;
     if (scalar.source)
       end2 += scalar.source.length;
@@ -3888,7 +3888,7 @@ function resolveBlockScalar(ctx, scalar, onError) {
   let offset = scalar.offset + header.length;
   let contentStart = 0;
   for (let i = 0; i < chompStart; ++i) {
-    const [indent, content] = lines[i];
+    const [indent, content] = lines2[i];
     if (content === "" || content === "\r") {
       if (header.indent === 0 && indent.length > trimIndent)
         trimIndent = indent.length;
@@ -3908,17 +3908,17 @@ function resolveBlockScalar(ctx, scalar, onError) {
     }
     offset += indent.length + content.length + 1;
   }
-  for (let i = lines.length - 1; i >= chompStart; --i) {
-    if (lines[i][0].length > trimIndent)
+  for (let i = lines2.length - 1; i >= chompStart; --i) {
+    if (lines2[i][0].length > trimIndent)
       chompStart = i + 1;
   }
   let value = "";
   let sep = "";
   let prevMoreIndented = false;
   for (let i = 0; i < contentStart; ++i)
-    value += lines[i][0].slice(trimIndent) + "\n";
+    value += lines2[i][0].slice(trimIndent) + "\n";
   for (let i = contentStart; i < chompStart; ++i) {
-    let [indent, content] = lines[i];
+    let [indent, content] = lines2[i];
     offset += indent.length + content.length + 1;
     const crlf = content[content.length - 1] === "\r";
     if (crlf)
@@ -3955,8 +3955,8 @@ function resolveBlockScalar(ctx, scalar, onError) {
     case "-":
       break;
     case "+":
-      for (let i = chompStart; i < lines.length; ++i)
-        value += "\n" + lines[i][0].slice(trimIndent);
+      for (let i = chompStart; i < lines2.length; ++i)
+        value += "\n" + lines2[i][0].slice(trimIndent);
       if (value[value.length - 1] !== "\n")
         value += "\n";
       break;
@@ -4031,10 +4031,10 @@ function splitLines(source2) {
   const first = split[0];
   const m = first.match(/^( *)/);
   const line0 = m?.[1] ? [m[1], first.slice(m[1].length)] : ["", first];
-  const lines = [line0];
+  const lines2 = [line0];
   for (let i = 1; i < split.length; i += 2)
-    lines.push([split[i], split[i + 1]]);
-  return lines;
+    lines2.push([split[i], split[i + 1]]);
+  return lines2;
 }
 
 // node_modules/yaml/browser/dist/compose/resolve-flow-scalar.js
@@ -6345,9 +6345,6 @@ function titleFor(note) {
   if (typeof title === "string" && title.trim()) return title.trim();
   return note.path.split("/").pop()?.replace(/\.md$/, "") ?? note.path;
 }
-function firstHeading(note) {
-  return note.body?.match(/^#\s+(.+)$/m)?.[1]?.trim();
-}
 async function primeParsedNotes(files, keepGoing = () => true, yieldControl = () => new Promise((resolve) => setTimeout(resolve, 0))) {
   if (!keepGoing()) return false;
   let decoded = 0;
@@ -6502,13 +6499,299 @@ function filterInbox(entries, filters, files) {
   return filtered.filter((entry) => (!filters.view || filters.view === "all" || (filters.view === "pending" ? entry.status === "pending" : PROCESSED_STATES.includes(entry.status))) && (!filters.kind || filters.kind === "all" || entry.kind === filters.kind) && (!query || [entry.title, entry.summary, entry.sourceValue, ...entry.projects, ...entry.problems].some((value) => value?.toLocaleLowerCase().includes(query))));
 }
 
+// src/model/progress-markdown.ts
+var aliases = ["Research", "TIL", "\u7814\u7A76\u8BB0\u5F55", "Research Delta"];
+var oneLine = (value) => value.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
+var clean = (value) => value.replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").replace(/(?:\n[ \t]*)+$/, "");
+var heading = (row) => row.plain ? /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*$/.exec(row.text) : null;
+var headingText = (match) => match[2].replace(/[ \t]+#+[ \t]*$/, "");
+var links = (text) => [...new Set([...lines(text).filter((row) => row.plain).map((row) => row.text.replace(/(`+)[\s\S]*?\1/g, "")).join("\n").matchAll(/!?\[\[([^\]\r\n]+)\]\]/g)].map((match) => normalizeLink(match[0])).filter((value) => !!value))];
+var cache = /* @__PURE__ */ new WeakMap();
+function lines(content, frontmatter = true) {
+  let offset = 0, fence = "", comment = false, yaml = frontmatter && (content.startsWith("---\n") || content.startsWith("---\r\n"));
+  return (content.match(/[^\n]*(?:\n|$)/g) ?? []).filter(Boolean).map((raw, line) => {
+    const text = raw.replace(/\r?\n$/, "");
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
+    const outside = !yaml && !fence && !comment;
+    const plain = outside && !marker && !/^\s*<!--/.test(text);
+    if (yaml) {
+      if (line > 0 && /^---[ \t]*$/.test(text)) yaml = false;
+    } else if (!comment && marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
+    } else if (!fence && (comment || /^\s*<!--/.test(text))) comment = !text.includes("-->");
+    const start = offset;
+    offset += raw.length;
+    return { text, raw, start, end: offset, line, plain, outside, openAfter: !!fence || comment || yaml };
+  });
+}
+function sectionName(value) {
+  const name = value.trim();
+  if (!name || /[\r\n#]/.test(name)) throw new Error("\u7814\u7A76\u8BB0\u5F55\u6807\u9898\u5FC5\u987B\u662F\u5355\u884C\u6807\u9898\uFF0C\u4E0D\u5305\u542B #\u3002");
+  return name;
+}
+function sectionRanges(rows, length, section) {
+  const names = /* @__PURE__ */ new Set([section, ...aliases]);
+  const result = [];
+  for (let index = 0; index < rows.length; index++) {
+    const match = heading(rows[index]);
+    if (!match || match[1].length !== 2 || !names.has(headingText(match))) continue;
+    let end = length;
+    for (let next = index + 1; next < rows.length; next++) {
+      const row = rows[next], boundary = heading(row);
+      if (row.plain && /^> ?\[![\w-]+\][+-]? Investment[ \t]*$/i.test(row.text)) {
+        end = row.start;
+        break;
+      }
+      if (boundary && boundary[1].length === 3 && headingText(boundary) === "Reference") {
+        const previous = rows.slice(index + 1, next).filter((item) => item.text.trim()).at(-1);
+        end = previous?.plain && previous.text.trim() === "---" ? previous.start : row.start;
+        break;
+      }
+      if (boundary && boundary[1].length <= 2) {
+        end = row.start;
+        break;
+      }
+    }
+    result.push({ start: rows[index].end, end, name: headingText(match) });
+  }
+  return result;
+}
+function sectionRange(rows, length, section) {
+  const ranges = sectionRanges(rows, length, section);
+  return ranges.find((range) => range.name === section) ?? ranges[0];
+}
+function nativeBody(body) {
+  const rows = lines(clean(body), false);
+  if (rows.at(-1)?.openAfter) throw new Error("\u6B63\u6587\u5B58\u5728\u672A\u95ED\u5408\u7684\u4EE3\u7801\u5757\u6216\u6CE8\u91CA\uFF0C\u8BF7\u5148\u8865\u9F50\u3002");
+  const levels = rows.flatMap((row) => {
+    const match = heading(row);
+    return match ? [match[1].length] : [];
+  });
+  const shift = Math.max(0, 5 - Math.min(5, ...levels));
+  return rows.map((row) => row.plain ? row.raw.replace(/^( {0,3})(#{1,4})(?=[ \t])/, (_match, spaces, hashes) => spaces + "#".repeat(Math.min(6, hashes.length + shift))) : row.raw).join("");
+}
+function wiki(reference) {
+  if (!reference.path || /[\r\n\[\]|#]/.test(reference.path)) throw new Error("\u5173\u8054\u7B14\u8BB0\u8DEF\u5F84\u65E0\u6CD5\u5199\u6210\u6709\u6548\u53CC\u94FE\u3002");
+  return "[[" + reference.path.replace(/\.md$/, "") + "|" + oneLine(reference.title).replace(/[\[\]|]/g, "") + "]]";
+}
+function validDate(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + "T00:00:00Z")) && (/* @__PURE__ */ new Date(value + "T00:00:00Z")).toISOString().slice(0, 10) === value;
+}
+function metadata(rows, hasHeader) {
+  const index = rows.findIndex((row2, index2) => index2 >= (hasHeader ? 1 : 0) && !!row2.text.trim());
+  const row = rows[index];
+  if (!row?.outside) return void 0;
+  const value = /^<!-- workbench-progress (\{.*\}) -->[ \t]*$/.exec(row.text)?.[1];
+  try {
+    const parsed = value ? JSON.parse(value) : void 0;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) && typeof parsed.id === "string" ? { value: parsed, index } : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function structuredAssociation(stored, visible) {
+  if (typeof stored !== "string" || !stored) return void 0;
+  const target = visible ? normalizeLink(visible) : void 0, original = normalizeLink(stored);
+  if (!target || target === original || !target.includes("/") && target === original?.split("/").at(-1)) return stored;
+  return target + ".md";
+}
+function parseProgressEntries(file, section = "Research") {
+  const previous = cache.get(file);
+  if (previous?.content === file.content && previous.section === section) return previous.entries;
+  const rows = lines(file.content), ranges = sectionRanges(rows, file.content.length, section);
+  const entries = [];
+  if (!ranges.length) {
+    cache.set(file, { content: file.content, section, entries });
+    return entries;
+  }
+  for (const range of ranges) {
+    let group = "", current;
+    const finish = (end) => {
+      if (!current) return;
+      const raw = file.content.slice(current.row.start, end), rawRows = lines(raw, false);
+      const marker = current.level === 4 ? metadata(rawRows, true) : void 0, meta = marker?.value;
+      let last = rawRows.length - 1;
+      while (last >= 0 && !rawRows[last].text.trim()) last--;
+      const terminal = last >= 0 && rawRows[last].plain ? /^\^(wb-progress-([A-Za-z0-9-]+)|rd-[A-Za-z0-9-]+)[ \t]*$/.exec(rawRows[last].text) : null;
+      const bodyRows = rawRows.filter((_row, index) => !(current.level && index === 0) && index !== marker?.index && !(terminal && index === last));
+      let body = clean(bodyRows.map((row) => row.raw).join(""));
+      let projectLink;
+      if (meta && typeof meta.project === "string" && meta.project) {
+        const first = body.split("\n")[0];
+        projectLink = /^项目：[ \t]*(\[\[[^\]\r\n]+\]\])[ \t]*$/.exec(first)?.[1];
+        if (projectLink) body = clean(body.slice(first.length));
+      }
+      const groupLink = /^\[\[[^\]\r\n]+\]\]$/.test(current.group) ? current.group : void 0;
+      const time = /^(\d{2}:\d{2})/.exec(current.text)?.[1];
+      const title = meta && typeof meta.title === "string" ? meta.title : current.text.replace(/^\d{2}:\d{2}(?: \(\d+\))?(?: · )?/, "").replace(/^[-*+]\s+/, "").trim();
+      const date = meta && typeof meta.date === "string" && validDate(meta.date) ? meta.date : file.path.match(/(?:^|\/)(\d{4}-\d{2}-\d{2})\.md$/)?.[1];
+      const inlineId = !current.level ? /\^(rd-[A-Za-z0-9-]+)[ \t]*$/.exec(current.row.text)?.[1] : void 0;
+      entries.push({
+        path: file.path,
+        id: meta && typeof meta.id === "string" ? meta.id : terminal ? terminal[2] ?? terminal[1] : inlineId,
+        date,
+        time,
+        title,
+        body,
+        heading: current.level ? current.text : "",
+        line: current.row.line,
+        start: current.row.start,
+        end,
+        group: current.group || void 0,
+        links: links(current.group + "\n" + raw),
+        explicitAssociations: !!meta,
+        projectPath: structuredAssociation(meta?.project, projectLink ?? (!meta?.problem ? groupLink : void 0)),
+        problemPath: structuredAssociation(meta?.problem, groupLink)
+      });
+      current = void 0;
+    };
+    for (const row of rows) {
+      if (row.start < range.start || row.start >= range.end) continue;
+      const match = heading(row), level = match?.[1].length, text = match ? headingText(match) : "";
+      if (level === 3) {
+        finish(row.start);
+        if (/^\[\[[^\]\r\n]+\]\]$/.test(text) || text === "Research notes") {
+          group = text;
+          continue;
+        }
+        group = "";
+        current = { row, text, level: 3, group };
+        continue;
+      }
+      if (group && level === 4 && /^\d{2}:\d{2}(?:\s|$)/.test(text)) {
+        finish(row.start);
+        current = { row, text, level: 4, group };
+        continue;
+      }
+      const legacyRoot = !group && row.plain && /^[-*+] \[\[[^\]\r\n]+\]\](?:.* — |.*\^rd-)/.test(row.text);
+      if (legacyRoot) {
+        finish(row.start);
+        current = { row, text: row.text, level: 0, group: "" };
+        continue;
+      }
+      if (!current && !group && row.plain && row.text.trim() && !/^\[.+\]\(obsidian:\/\/quickadd\?/.test(row.text)) current = { row, text: row.text, level: 0, group: "" };
+    }
+    finish(range.end);
+  }
+  cache.set(file, { content: file.content, section, entries });
+  return entries;
+}
+function appendProgressRecord(raw, draft, section = "Research", references = []) {
+  const name = sectionName(section);
+  if (!/^[A-Za-z0-9-]{6,80}$/.test(draft.id) || !validDate(draft.date) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(draft.time)) throw new Error("\u8BB0\u5F55\u6807\u8BC6\u3001\u65E5\u671F\u6216\u65F6\u95F4\u65E0\u6548\u3002");
+  if (!draft.body.trim()) throw new Error("\u8BF7\u586B\u5199\u8FDB\u5C55\u6B63\u6587\u3002");
+  const body = nativeBody(draft.body), title = oneLine(draft.title);
+  const context = [...new Map([...references, ...[draft.project, draft.problem].filter((value) => !!value)].map((value) => [value.path, value])).values()];
+  const samePath = (left, right) => left === right || !!left && !!right && resolveAssociationPath(left, context) === right;
+  const existing = parseProgressEntries({ path: "", content: raw }, name).find((entry2) => entry2.id === draft.id);
+  if (existing) {
+    if (existing.body !== body || existing.title !== title || existing.date !== draft.date || existing.time !== draft.time || !samePath(existing.projectPath, draft.project?.path) || !samePath(existing.problemPath, draft.problem?.path)) throw new Error("\u8FD9\u6761\u8BB0\u5F55\u5DF2\u4FDD\u5B58\uFF0C\u5185\u5BB9\u5DF2\u53D8\u5316\uFF1B\u8BF7\u6253\u5F00\u539F\u6587\u4FEE\u6539\u3002");
+    return { content: raw, entry: existing };
+  }
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+  let rows = lines(raw), range = sectionRange(rows, raw.length, name);
+  const insert = (source2, offset2, addition) => {
+    const before = source2.slice(0, offset2), after = source2.slice(offset2);
+    const separator = before.endsWith(eol + eol) ? "" : before.endsWith(eol) ? eol : eol + eol;
+    return before + separator + addition.replace(/\r?\n/g, eol) + eol + eol + after;
+  };
+  if (!range) {
+    const boundary = rows.findIndex((row) => {
+      const match = heading(row);
+      return row.plain && (/^> ?\[![\w-]+\][+-]? Investment/.test(row.text) || !!match && (match[1].length === 3 && headingText(match) === "Reference" || match[1].length === 2 && headingText(match) === "Blockers"));
+    });
+    let offset2 = boundary < 0 ? raw.length : rows[boundary].start;
+    const previous = boundary < 0 ? void 0 : rows.slice(0, boundary).filter((row) => row.text.trim()).at(-1);
+    if (previous?.plain && previous.text.trim() === "---") offset2 = previous.start;
+    if (rows.filter((row) => row.end <= offset2).at(-1)?.openAfter) throw new Error("\u65E5\u8BB0\u4EE3\u7801\u5757\u6216\u6CE8\u91CA\u672A\u95ED\u5408\uFF0C\u672A\u8FFD\u52A0\u8BB0\u5F55\u3002");
+    raw = insert(raw, offset2, "## " + name);
+    rows = lines(raw);
+    range = sectionRange(rows, raw.length, name);
+  }
+  const groupReference = draft.problem ?? draft.project;
+  const groupName = groupReference ? wiki(groupReference) : "Research notes";
+  const groups = rows.filter((row) => row.start >= range.start && row.start < range.end && heading(row)?.[1].length === 3);
+  const target = groups.find((row) => {
+    const text = headingText(heading(row));
+    return groupReference ? /^\[\[[^\]\r\n]+\]\]$/.test(text) && resolveAssociationPath(text, context) === groupReference.path : text === groupName;
+  });
+  const offset = target ? groups.find((row) => row.start > target.start)?.start ?? range.end : range.end;
+  if (rows.filter((row) => row.end <= offset).at(-1)?.openAfter) throw new Error("\u65E5\u8BB0\u4EE3\u7801\u5757\u6216\u6CE8\u91CA\u672A\u95ED\u5408\uFF0C\u672A\u8FFD\u52A0\u8BB0\u5F55\u3002");
+  const base = draft.time + (title ? " \xB7 " + title : "");
+  const headings = new Set(rows.flatMap((row) => {
+    const match = heading(row);
+    return match ? [headingText(match)] : [];
+  }));
+  let entryHeading = base, suffix = 1;
+  while (headings.has(entryHeading)) entryHeading = base + " (" + ++suffix + ")";
+  const meta = JSON.stringify({ id: draft.id, date: draft.date, time: draft.time, title, project: draft.project?.path ?? "", problem: draft.problem?.path ?? "" }).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+  const entry = ["#### " + entryHeading, "", "<!-- workbench-progress " + meta + " -->", ...draft.project ? ["\u9879\u76EE\uFF1A" + wiki(draft.project), ""] : [], body, "", "^wb-progress-" + draft.id].join("\n");
+  const content = insert(raw, offset, (target ? "" : "### " + groupName + "\n\n") + entry);
+  const parsed = parseProgressEntries({ path: "", content }, name).find((entry2) => entry2.id === draft.id);
+  if (!parsed) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D\u65B0\u8BB0\u5F55\uFF0C\u672A\u4FDD\u5B58\u3002");
+  return { content, entry: parsed };
+}
+function insertOptionalProgressSection(body, label) {
+  const existing = lines(body, false).find((row) => {
+    const match = heading(row);
+    return match?.[1].length === 4 && headingText(match) === label;
+  });
+  if (existing) return { body, cursor: existing.end };
+  const prefix = body.trim() ? body + (body.endsWith("\n\n") ? "" : body.endsWith("\n") ? "\n" : "\n\n") : "";
+  const result = prefix + "#### " + label + "\n\n";
+  return { body: result, cursor: result.length };
+}
+function cleanOptionalProgressSections(body) {
+  const rows = lines(body, false);
+  return clean(rows.filter((row, index) => {
+    const match = heading(row);
+    if (!match || match[1].length !== 4 || !["Questions", "Next Steps"].includes(headingText(match))) return true;
+    for (const next of rows.slice(index + 1)) {
+      const boundary = heading(next);
+      if (boundary && boundary[1].length <= 4) break;
+      if (next.text.trim()) return true;
+    }
+    return false;
+  }).map((row) => row.raw).join(""));
+}
+
+// src/model/progress-index.ts
+function projectProgressRecords(files, projectPath, problemPaths, options) {
+  const entities = parseNotes(files).filter((note) => note.frontmatter.type === "project" ? !options.projectDirectories || isPathInDirectories(note.path, options.projectDirectories) : note.frontmatter.type === "problem" && (!options.problemDirectories || isPathInDirectories(note.path, options.problemDirectories)));
+  const types = new Map(entities.map((note) => [note.path, note.frontmatter.type]));
+  const scope = new Set(problemPaths);
+  const result = [];
+  for (const file of files) {
+    if (options.recordDirectories && !isPathInDirectories(file.path, options.recordDirectories)) continue;
+    for (const entry of parseProgressEntries(file, options.progressHeading ?? "Research")) {
+      const projectPaths = [], problems = [];
+      const candidates = entry.explicitAssociations ? [entry.projectPath, entry.problemPath].filter((value) => !!value) : entry.links;
+      for (const link of candidates) {
+        const path = resolveAssociationPath(link, entities);
+        if (!path) continue;
+        const destination = types.get(path) === "project" ? projectPaths : problems;
+        if (!destination.includes(path)) destination.push(path);
+      }
+      if (!projectPaths.includes(projectPath) && !problems.some((path) => scope.has(path))) continue;
+      const dateField = parseNote(file).frontmatter.date;
+      const date = entry.date ?? (typeof dateField === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateField) ? dateField : void 0);
+      if (!date) continue;
+      const first = entry.body.split("\n").map((line) => line.trim()).find((line) => line && !/^(?:```|~~~)/.test(line)) ?? "\u7814\u7A76\u8FDB\u5C55";
+      const title = entry.title || first.replace(/^#{1,6}\s+/, "").slice(0, 100);
+      result.push({ path: file.path, title, date, time: entry.time, entryId: entry.id, heading: entry.heading, recordGroup: entry.group, line: entry.line, body: entry.body, projectPaths, problemPaths: problems, source: { path: file.path, kind: "record" } });
+    }
+  }
+  return result.sort((a, b) => (b.date + (b.time ?? "")).localeCompare(a.date + (a.time ?? "")) || b.path.localeCompare(a.path) || (b.line ?? 0) - (a.line ?? 0));
+}
+
 // src/model/next-steps.ts
 var previews = /* @__PURE__ */ new WeakMap();
 function previewFor(note) {
   const cached = previews.get(note);
   if (cached?.content === note.content && cached.body === note.body && cached.summary === note.frontmatter.summary) return cached;
-  const lines = sourceLines(note);
-  const preview = { content: note.content, body: note.body, summary: note.frontmatter.summary, overview: deriveOverview(note, lines), steps: parseSteps(lines) };
+  const lines2 = sourceLines(note);
+  const preview = { content: note.content, body: note.body, summary: note.frontmatter.summary, overview: deriveOverview(note, lines2), steps: parseSteps(lines2) };
   previews.set(note, preview);
   return preview;
 }
@@ -6521,7 +6804,7 @@ function problemOverview(note) {
 function sourceLines(note) {
   const body = note.body ?? note.content;
   const offset = note.content.slice(0, note.content.length - body.length).split("\n").length - 1;
-  const lines = [];
+  const lines2 = [];
   let fence = "";
   for (const [index, text] of body.split(/\r?\n/).entries()) {
     const marker = text.match(/^[ \t]*(\x60{3,}|~{3,})(.*)$/);
@@ -6533,17 +6816,17 @@ function sourceLines(note) {
       fence = marker[1];
       continue;
     }
-    const heading = text.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
-    lines.push({ text, line: offset + index, heading: heading ? { level: heading[1].length, text: heading[2].replace(/[ \t]+#+[ \t]*$/, "").trim() } : void 0 });
+    const heading2 = text.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
+    lines2.push({ text, line: offset + index, heading: heading2 ? { level: heading2[1].length, text: heading2[2].replace(/[ \t]+#+[ \t]*$/, "").trim() } : void 0 });
   }
-  return lines;
+  return lines2;
 }
-function parseSteps(lines) {
-  const start = lines.findIndex(({ heading }) => heading?.level === 2 && /^(?:Next Steps?|下一步)$/i.test(heading.text));
+function parseSteps(lines2) {
+  const start = lines2.findIndex(({ heading: heading2 }) => heading2?.level === 2 && /^(?:Next Steps?|下一步)$/i.test(heading2.text));
   if (start < 0) return { items: [] };
   const items = [];
   let continuation = false;
-  for (const source2 of lines.slice(start + 1)) {
+  for (const source2 of lines2.slice(start + 1)) {
     if (source2.heading && source2.heading.level <= 2) break;
     const item = source2.text.match(/^([ \t]*)(?:[-+*]|\d+[.)])[ \t]+(?:\[([ xX])\][ \t]+)?(.+)$/);
     if (item) {
@@ -6553,16 +6836,16 @@ function parseSteps(lines) {
       items[items.length - 1].text += " " + source2.text.trim();
     } else if (!source2.text.trim() || source2.heading) continuation = false;
   }
-  return { items, heading: lines[start].heading.text, line: lines[start].line };
+  return { items, heading: lines2[start].heading.text, line: lines2[start].line };
 }
-function deriveOverview(note, lines) {
+function deriveOverview(note, lines2) {
   if (typeof note.frontmatter.summary === "string" && note.frontmatter.summary.trim()) return note.frontmatter.summary.trim();
-  const start = lines.findIndex(({ heading }) => heading?.level === 2 && /^(?:Overview|概述|问题概述)$/i.test(heading.text));
-  const candidates = start >= 0 ? lines.slice(start + 1) : lines;
+  const start = lines2.findIndex(({ heading: heading2 }) => heading2?.level === 2 && /^(?:Overview|概述|问题概述)$/i.test(heading2.text));
+  const candidates = start >= 0 ? lines2.slice(start + 1) : lines2;
   const paragraph = [];
-  for (const { text, heading } of candidates) {
-    if (heading) {
-      if (heading.level <= 2 && !(start < 0 && heading.level === 1 && !paragraph.length)) break;
+  for (const { text, heading: heading2 } of candidates) {
+    if (heading2) {
+      if (heading2.level <= 2 && !(start < 0 && heading2.level === 1 && !paragraph.length)) break;
       continue;
     }
     if (!text.trim()) {
@@ -6598,8 +6881,8 @@ function isArchived(note) {
 function goalText(note) {
   const body = note.body ?? "";
   const section = body.match(/^##\s+(?:Goal|Research Question|研究目标)\s*\n([\s\S]*?)(?=^##\s|$)/m)?.[1] ?? body;
-  const lines = section.split("\n").map((x) => x.trim()).filter(Boolean);
-  return lines.find((x) => !x.startsWith("#") && !x.startsWith("---") && !x.startsWith("-"));
+  const lines2 = section.split("\n").map((x) => x.trim()).filter(Boolean);
+  return lines2.find((x) => !x.startsWith("#") && !x.startsWith("---") && !x.startsWith("-"));
 }
 function projectSummary(note) {
   return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), currentGate: asString(note.frontmatter.current_gate), nextMilestone: asString(note.frontmatter.next_milestone), goal: goalText(note), archived: isArchived(note), searchText: `${note.content}
@@ -6625,11 +6908,7 @@ function buildProjectSnapshot(files, projectPath, options = { includeArchived: t
   const problems = notes.filter((note) => scope.has(note.path) && (options.includeArchived || !isArchived(note))).map((note) => problemSummary(note, focus));
   const tasks = notes.filter((note) => (!options.taskDirectories || isPathInDirectories(note.path, dataScope.taskDirectories)) && hasTag(note, "task") && asLinks(note.frontmatter.projects).some((value) => linkMatches(value, project.path, notes) || [...scope].some((path) => linkMatches(value, path, notes))) && (options.includeArchived || !isArchived(note))).map((note) => ({ path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), priority: asString(note.frontmatter.priority), due: asString(note.frontmatter.due), projects: asLinks(note.frontmatter.projects), archived: isArchived(note), searchText: note.content, source: source(note.path, "task") }));
   const pendingInputs = inboxForProject(buildInboxIndex(files, { inputDirectories: options.inputDirectories, includeArchived: options.includeArchived }), project.path, [...scope], files).filter((entry) => entry.status === "pending");
-  const scopedTitles = [titleFor(project), ...[...scope].map((path) => {
-    const n = notes.find((x) => x.path === path);
-    return n ? titleFor(n) : "";
-  }).filter(Boolean)];
-  const records = notes.filter((note) => (!options.recordDirectories || isPathInDirectories(note.path, dataScope.recordDirectories)) && /(?:^|\/)\d{4}-\d{2}-\d{2}\.md$/.test(note.path) && scopedTitles.some((title) => (note.body ?? "").includes(title))).map((note) => ({ path: note.path, title: firstHeading(note) ?? titleFor(note), date: note.path.match(/(\d{4}-\d{2}-\d{2})/)?.[1], source: source(note.path, "record") }));
+  const records = projectProgressRecords(files, project.path, [...scope], options);
   return { schemaVersion: 1, project: projectSummary2, problems, focusProblemPaths: [...focus], tasks, pendingInputs, records, generatedAt: "snapshot" };
 }
 function projectSummaryFor(note) {
@@ -6637,8 +6916,8 @@ function projectSummaryFor(note) {
 }
 function buildTimelineEvents(files, snapshot, options = {}) {
   const recordDirectories = options.recordDirectories ? resolveDataScope(options).recordDirectories : void 0;
-  const records = snapshot.records.map((record) => ({ path: record.path, title: record.title, date: record.date, kind: "record", source: record.source }));
-  if (records.length) return records.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.path.localeCompare(b.path));
+  const records = snapshot.records.map((record) => ({ path: record.path, title: record.title, date: record.date, time: record.time, entryId: record.entryId, heading: record.heading, line: record.line, recordGroup: record.recordGroup, body: record.body, kind: "record", source: record.source }));
+  if (records.length) return records.sort((a, b) => ((b.date ?? "") + (b.time ?? "")).localeCompare((a.date ?? "") + (a.time ?? "")) || (b.line ?? 0) - (a.line ?? 0) || a.path.localeCompare(b.path));
   const paths = /* @__PURE__ */ new Set([snapshot.project.source.path, ...snapshot.problems.map((p) => p.path), ...snapshot.tasks.map((t) => t.path), ...snapshot.pendingInputs.map((p) => p.path)]);
   return files.filter((file) => paths.has(file.path) && (!recordDirectories || !isPathInDirectories(file.path, recordDirectories))).map((file) => ({ path: file.path, title: file.path.split("/").pop()?.replace(/\.md$/, "") ?? file.path, kind: "file-update", label: "\u6587\u4EF6\u66F4\u65B0", date: file.mtime ? new Date(file.mtime).toISOString().slice(0, 10) : void 0, source: source(file.path, "file-update", "\u6587\u4EF6\u66F4\u65B0") })).sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || a.path.localeCompare(b.path));
 }
@@ -6863,8 +7142,8 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const body = card.createDiv({ cls: "rw-problem-main" });
   const identity = body.createDiv({ cls: "rw-problem-identity" });
   if (problem.focus) identity.createSpan({ cls: "rw-problem-focus-label", text: "\u2605 \u672C\u9636\u6BB5\u5173\u6CE8" });
-  const heading = identity.createEl("strong");
-  const title = heading.createEl("button", { cls: "rw-problem-title", text: problem.title, type: "button", attr: { id } });
+  const heading2 = identity.createEl("strong");
+  const title = heading2.createEl("button", { cls: "rw-problem-title", text: problem.title, type: "button", attr: { id } });
   title.onclick = () => actions.openProblem(problem);
   const status = identity.createDiv({ cls: "rw-property-group" });
   status.createEl("small", { cls: "rw-muted", text: "\u95EE\u9898\u72B6\u6001" });
@@ -6927,6 +7206,9 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const focus = material.createEl("button", { cls: "rw-link-button rw-focus-toggle" + (problem.focus ? " is-active" : ""), text: problem.focus ? "\u2605 \u53D6\u6D88\u7126\u70B9" : "\u2606 \u8BBE\u4E3A\u7126\u70B9", type: "button", attr: { "aria-label": problem.focus ? "\u53D6\u6D88\u7126\u70B9" : "\u8BBE\u4E3A\u7126\u70B9", "aria-pressed": String(problem.focus), title: `\u6BCF\u4E2A\u9879\u76EE\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A\u7126\u70B9\u95EE\u9898` } });
   focus.dataset.action = "toggle-focus";
   focus.onclick = () => actions.toggleFocus(problem);
+  const record = material.createEl("button", { cls: "rw-link-button", text: "\u8BB0\u5F55\u8FDB\u5C55", type: "button" });
+  record.dataset.action = "record-progress";
+  record.onclick = () => actions.recordProgress({ problemPath: problem.path });
   const add = material.createEl("button", { cls: "rw-link-button", text: "\uFF0B \u6DFB\u52A0\u8D44\u6599", type: "button" });
   add.dataset.action = "add-material";
   add.onclick = () => actions.recordIdea({ problemPath: problem.path });
@@ -6964,12 +7246,12 @@ function renderProblemTable(container, snapshot, state, actions) {
 // src/ui/components/focus-panel.ts
 function renderFocusPanel(container, snapshot, actions) {
   const card = container.createDiv({ cls: "rw-focus-card" });
-  const heading = card.createDiv({ cls: "rw-card-heading" });
-  const headingIcon = heading.createSpan({ cls: "rw-card-icon" });
+  const heading2 = card.createDiv({ cls: "rw-card-heading" });
+  const headingIcon = heading2.createSpan({ cls: "rw-card-icon" });
   renderIcon(headingIcon, "flag");
-  heading.createEl("strong", { text: "\u672C\u9636\u6BB5\u7126\u70B9" });
+  heading2.createEl("strong", { text: "\u672C\u9636\u6BB5\u7126\u70B9" });
   const focused = snapshot.problems.filter((problem) => problem.focus);
-  heading.createSpan({ cls: "rw-focus-count rw-muted", text: `${focused.length} / ${MAX_PROJECT_FOCUS}`, attr: { "aria-label": `\u5DF2\u9009 ${focused.length} \u4E2A\u7126\u70B9\uFF0C\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A` } });
+  heading2.createSpan({ cls: "rw-focus-count rw-muted", text: `${focused.length} / ${MAX_PROJECT_FOCUS}`, attr: { "aria-label": `\u5DF2\u9009 ${focused.length} \u4E2A\u7126\u70B9\uFF0C\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A` } });
   if (!focused.length) {
     card.createEl("h3", { cls: "rw-focus-empty-title", text: "\u5C1A\u672A\u8BBE\u7F6E\u7126\u70B9" });
     card.createEl("p", { text: `\u70B9\u51FB\u95EE\u9898\u5361\u7247\u4E0A\u7684\u201C\u8BBE\u4E3A\u7126\u70B9\u201D\uFF0C\u6BCF\u4E2A\u9879\u76EE\u6700\u591A\u9009\u62E9 ${MAX_PROJECT_FOCUS} \u4E2A\u3002` });
@@ -7017,7 +7299,7 @@ function renderTimeline(container, events, actions) {
     renderIcon(icon, event.kind === "record" ? "notebook-pen" : "clock-3");
     const body = item.createDiv({ cls: TIMELINE_ITEM_CONTRACT.bodyClass });
     body.createEl("strong", { cls: TIMELINE_ITEM_CONTRACT.titleClass, text: event.title, attr: { title: event.title } });
-    body.createEl("small", { cls: TIMELINE_ITEM_CONTRACT.dateClass, text: event.date ?? event.label ?? "\u5F85\u786E\u8BA4\u65E5\u671F" });
+    body.createEl("small", { cls: TIMELINE_ITEM_CONTRACT.dateClass, text: [event.date ?? event.label ?? "\u5F85\u786E\u8BA4\u65E5\u671F", event.time].filter(Boolean).join(" \xB7 ") });
   }
   return section;
 }
@@ -7026,10 +7308,10 @@ function renderTimeline(container, events, actions) {
 function renderPendingInbox(container, inputs, actions) {
   inputs = inputs.filter((input) => !input.archived);
   const card = container.createDiv({ cls: "rw-inbox-card" });
-  const heading = card.createDiv({ cls: "rw-card-heading" });
-  const icon = heading.createSpan({ cls: "rw-card-icon" });
+  const heading2 = card.createDiv({ cls: "rw-card-heading" });
+  const icon = heading2.createSpan({ cls: "rw-card-icon" });
   renderIcon(icon, "inbox");
-  heading.createEl("strong", { text: "\u8D44\u6599\u6536\u4EF6\u7BB1" });
+  heading2.createEl("strong", { text: "\u8D44\u6599\u6536\u4EF6\u7BB1" });
   card.createEl("small", { text: `${inputs.length} \u6761\u5F53\u524D\u9879\u76EE\u5F85\u5904\u7406\u8D44\u6599` });
   for (const input of inputs.slice(0, 3)) {
     const row = card.createDiv({ cls: "rw-inbox-item-wrap" });
@@ -7063,9 +7345,9 @@ var KIND_LABELS = { paper: "\u8BBA\u6587", idea: "\u60F3\u6CD5", note: "\u7B14\u
 var STATE_LABELS = { pending: "\u5F85\u5904\u7406", processed: "\u5DF2\u5904\u7406" };
 function renderInboxPanel(container, context, actions) {
   const panel = container.createDiv({ cls: "rw-panel rw-inbox-panel" });
-  const heading = panel.createDiv({ cls: "rw-section-head" });
-  heading.createEl("h2", { text: "\u8D44\u6599\u6536\u4EF6\u7BB1" });
-  const capture = heading.createDiv({ cls: "rw-section-actions" });
+  const heading2 = panel.createDiv({ cls: "rw-section-head" });
+  heading2.createEl("h2", { text: "\u8D44\u6599\u6536\u4EF6\u7BB1" });
+  const capture = heading2.createDiv({ cls: "rw-section-actions" });
   capture.createEl("button", { cls: "rw-button rw-primary", text: "\uFF0B \u65B0\u589E\u8D44\u6599" }).onclick = () => actions.recordIdea();
   capture.createEl("button", { cls: "rw-button", text: "\u5F15\u7528\u5DF2\u6709\u7B14\u8BB0" }).onclick = () => actions.addExistingNote();
   panel.createEl("p", { cls: "rw-muted", text: "\u5F85\u5904\u7406\uFF1A\u521D\u6B65\u89C9\u5F97\u6709\u4EF7\u503C\uFF0C\u5C1A\u672A\u5B8C\u5168\u786E\u8BA4\u3002\u5DF2\u5904\u7406\uFF1A\u5DF2\u786E\u8BA4\u4EF7\u503C\u5E76\u6574\u7406\uFF0C\u53EF\u4F5C\u4E3A source \u6EAF\u6E90\u3002" });
@@ -7097,9 +7379,9 @@ function renderInboxPanel(container, context, actions) {
     identity.createEl("button", { cls: "rw-inbox-title", text: entry.title }).onclick = () => actions.openPending(entry);
     identity.createEl("small", { cls: "rw-source-tag", text: KIND_LABELS[entry.kind] });
     if (entry.summary) row.createEl("p", { cls: "rw-muted", text: entry.summary });
-    const links = row.createDiv({ cls: "rw-association-chips" });
-    for (const [type, values] of [["\u9879\u76EE", entry.projects], ["\u95EE\u9898", entry.problems]]) for (const value of values) links.createSpan({ cls: "rw-source-tag", text: `${type}\uFF1A${normalizeLink(value) ?? value}` });
-    if (!entry.projects.length && !entry.problems.length) links.createSpan({ cls: "rw-muted", text: "\u5C1A\u672A\u5173\u8054" });
+    const links2 = row.createDiv({ cls: "rw-association-chips" });
+    for (const [type, values] of [["\u9879\u76EE", entry.projects], ["\u95EE\u9898", entry.problems]]) for (const value of values) links2.createSpan({ cls: "rw-source-tag", text: `${type}\uFF1A${normalizeLink(value) ?? value}` });
+    if (!entry.projects.length && !entry.problems.length) links2.createSpan({ cls: "rw-muted", text: "\u5C1A\u672A\u5173\u8054" });
     if (entry.sourceValue) {
       const source2 = row.createDiv({ cls: "rw-inbox-source" });
       source2.createEl("small", { cls: "rw-muted", text: entry.sourceValue });
@@ -7133,14 +7415,25 @@ function renderGoalsPanel(container, snapshot, onEdit, onEditField) {
 }
 
 // src/ui/panels/records-panel.ts
-function renderRecordsPanel(container, snapshot, open) {
+function renderRecordsPanel(container, snapshot, open, recordProgress) {
   const panel = container.createDiv({ cls: "rw-panel rw-records-panel" });
-  panel.createEl("h2", { text: "\u8FDB\u5C55\u8BB0\u5F55" });
+  const head = panel.createDiv({ cls: "rw-section-head" });
+  head.createEl("h2", { text: "\u8FDB\u5C55\u8BB0\u5F55" });
+  if (recordProgress) head.createEl("button", { cls: "rw-button rw-primary", text: "\uFF0B \u8BB0\u5F55\u8FDB\u5C55", type: "button" }).onclick = recordProgress;
+  panel.createEl("p", { cls: "rw-panel-lead", text: "\u6C47\u603B\u65E5\u8BB0\u4E2D\u4E0E\u5F53\u524D\u9879\u76EE\u6216\u95EE\u9898\u5173\u8054\u7684\u7814\u7A76\u8FDB\u5C55\u3002" });
   for (const record of snapshot.records) {
-    const item = panel.createEl("button", { cls: "rw-record-item", text: `${record.date ?? "\u5F85\u786E\u8BA4"} \xB7 ${record.title}` });
-    item.onclick = () => open(record.path);
+    const item = panel.createEl("article", { cls: "rw-progress-entry" });
+    item.createEl("small", { cls: "rw-muted", text: [record.date ?? "\u65E5\u671F\u5F85\u786E\u8BA4", record.time].filter(Boolean).join(" \xB7 ") });
+    item.createEl("h3", { text: record.title });
+    if (record.body) {
+      const preview = record.body.replace(/!?\[\[([^\]|]+\|)?([^\]]+)\]\]/g, "$2").trim();
+      item.createEl("p", { cls: "rw-progress-preview", text: preview.length > 260 ? preview.slice(0, 260) + "\u2026" : preview });
+    }
+    const source2 = item.createEl("button", { cls: "rw-link-button", text: "\u539F\u6587 / \u4FEE\u6539", type: "button" });
+    source2.dataset.action = "open-record";
+    source2.onclick = () => open(record);
   }
-  if (!snapshot.records.length) panel.createEl("p", { cls: "rw-muted", text: "\u6682\u65E0\u660E\u786E\u5173\u8054\u8BB0\u5F55\u3002" });
+  if (!snapshot.records.length) panel.createEl("p", { cls: "rw-muted", text: "\u8FD8\u6CA1\u6709\u5173\u8054\u7684\u7814\u7A76\u8FDB\u5C55\u3002" });
   return panel;
 }
 
@@ -7206,7 +7499,7 @@ function renderWorkbenchContents(container, context, actions) {
     return root;
   }
   if (context.state.panel === "records") {
-    renderRecordsPanel(main, snapshot, (path) => actions.openTask(path));
+    renderRecordsPanel(main, snapshot, actions.openRecord, () => actions.recordProgress());
     return root;
   }
   if (context.state.panel === "project-note") {
@@ -7293,6 +7586,10 @@ function getModalFieldAttributes(options) {
   return { controlClass: options.control === "textarea" ? "rw-modal-textarea" : "rw-modal-control", required: options.required === true, type: options.control === "input" ? "text" : void 0, label: getModalFieldCopy(options.key).label };
 }
 var FIELD_COPY = {
+  progressTitle: { label: "\u8FDB\u5C55\u6807\u9898\uFF08\u53EF\u9009\uFF09", description: "\u7B80\u77ED\u6982\u62EC\u8FD9\u6B21\u8BB0\u5F55\uFF1B\u7559\u7A7A\u4F7F\u7528\u65F6\u95F4\u548C\u6B63\u6587\u9884\u89C8\u3002" },
+  progressBody: { label: "\u8FDB\u5C55\u6B63\u6587", description: "\u8BB0\u5F55\u5B8C\u6210\u7684\u5DE5\u4F5C\u3001\u7ED3\u679C\u3001\u60F3\u6CD5\u6216\u4E0B\u4E00\u6B65\uFF0C\u652F\u6301 Markdown\u3002" },
+  progressProject: { label: "\u5173\u8054\u9879\u76EE\uFF08\u53EF\u9009\uFF09", description: "\u81EA\u52A8\u5E26\u5165\u5F53\u524D\u9879\u76EE\uFF0C\u4E5F\u53EF\u4EE5\u8C03\u6574\u6216\u6E05\u7A7A\u3002" },
+  progressProblem: { label: "\u5173\u8054\u95EE\u9898\uFF08\u53EF\u9009\uFF09", description: "\u540C\u4E00\u5929\u540C\u4E00\u95EE\u9898\u7684\u8BB0\u5F55\u4F1A\u5F52\u5230\u540C\u4E00\u4E2A\u65E5\u8BB0\u5C0F\u8282\u3002" },
   captureTitle: { label: "\u8D44\u6599\u6807\u9898", description: "\u5199\u4E00\u4E2A\u4FBF\u4E8E\u7A0D\u540E\u627E\u5230\u7684\u6807\u9898\uFF1B\u53EF\u4EE5\u5148\u8BB0\u5F55\uFF0C\u518D\u6574\u7406\u5173\u8054\u3002" },
   captureKind: { label: "\u8D44\u6599\u7C7B\u578B", description: "\u9009\u62E9\u8BBA\u6587\u3001\u60F3\u6CD5\u6216\u666E\u901A\u7B14\u8BB0\u3002" },
   captureDirectory: { label: "\u4FDD\u5B58\u76EE\u5F55", description: "\u76F8\u5BF9 Vault \u6839\u76EE\u5F55\uFF1B\u53EF\u9009\u62E9\u8BE5\u8D44\u6599\u7C7B\u578B\u5DF2\u914D\u7F6E\u7684\u76EE\u5F55\u3002" },
@@ -7470,7 +7767,7 @@ function validateTemplatePath(path) {
     throw new Error("\u6A21\u677F\u8DEF\u5F84\u5FC5\u987B\u662F Vault \u5185\u7684\u76F8\u5BF9 Markdown \u8DEF\u5F84\uFF1A" + path);
   }
 }
-function frontmatterIsValid(raw) {
+function validateTemplateFrontmatter(raw) {
   const match = raw.match(/^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) return;
   try {
@@ -7499,7 +7796,7 @@ async function createConfiguredNote(app, templatePath, directory, filename, vari
   const raw = await app.vault.read(templateFile);
   if (!templateUsesTemplater(raw)) {
     const content = renderTemplate(raw, variables);
-    frontmatterIsValid(content);
+    validateTemplateFrontmatter(content);
     return { path: directory + "/" + filename + ".md", content, usedTemplater: false, captureContentInBody: templateBody(raw).includes("{{content}}") };
   }
   const pluginManager = app.plugins;
@@ -7704,7 +8001,7 @@ async function createProblemForProject(app, projectPath, input, directories = {}
   if (!created) throw new Error("\u65E0\u6CD5\u53D6\u5F97\u65B0\u5EFA\u7684\u95EE\u9898\u6587\u4EF6\u3002");
   if (prepared.createdByTemplater) await app.vault.modify(created, content);
   try {
-    const links = (frontmatter) => {
+    const links2 = (frontmatter) => {
       const current = Array.isArray(frontmatter.problems) ? frontmatter.problems.filter((value) => typeof value === "string") : [];
       const link = "[[" + safe + "]]";
       frontmatter.problems = [.../* @__PURE__ */ new Set([...current, link])];
@@ -7712,7 +8009,7 @@ async function createProblemForProject(app, projectPath, input, directories = {}
         frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, true, focusContext);
       }
     };
-    await writeFrontmatterWithExpectedHash(app, projectPath, sha256(projectRaw), links);
+    await writeFrontmatterWithExpectedHash(app, projectPath, sha256(projectRaw), links2);
   } catch (error) {
     await app.fileManager.trashFile(created);
     throw error;
@@ -8167,8 +8464,8 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
     const actions = form.createDiv({ cls: "modal-button-container" });
     const cancel = actions.createEl("button", { text: "\u53D6\u6D88" });
     cancel.onclick = () => this.close();
-    const save = actions.createEl("button", { cls: "mod-cta", text: "\u52A0\u5165\u6536\u4EF6\u7BB1" });
-    save.dataset.action = "save";
+    const save2 = actions.createEl("button", { cls: "mod-cta", text: "\u52A0\u5165\u6536\u4EF6\u7BB1" });
+    save2.dataset.action = "save";
     const submit = async () => {
       if (this.saving) return;
       error.setText("");
@@ -8211,7 +8508,7 @@ var InboxCaptureModal = class extends import_obsidian8.Modal {
         updateDirectories(true);
       }
     };
-    save.onclick = () => void submit();
+    save2.onclick = () => void submit();
     form.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
         event.preventDefault();
@@ -8251,10 +8548,10 @@ var InboxAssociationsModal = class extends import_obsidian9.Modal {
     const actions = this.contentEl.createDiv({ cls: "modal-button-container" });
     const cancel = actions.createEl("button", { text: "\u53D6\u6D88" });
     cancel.onclick = () => this.close();
-    const save = actions.createEl("button", { cls: "mod-cta", text: "\u4FDD\u5B58\u5173\u8054" });
-    save.dataset.action = "save";
-    save.onclick = async () => {
-      if (save.disabled) return;
+    const save2 = actions.createEl("button", { cls: "mod-cta", text: "\u4FDD\u5B58\u5173\u8054" });
+    save2.dataset.action = "save";
+    save2.onclick = async () => {
+      if (save2.disabled) return;
       this.saving = true;
       error.setText("");
       const controls = Array.from(this.contentEl.querySelectorAll("input,button"));
@@ -8328,10 +8625,10 @@ async function createInboxEntry(app, input, directory, templatePaths = {}) {
   } else await app.vault.create(path, applyFrontmatterPatch(builtIn, fields));
   return path;
 }
-function updateInboxAssociations(app, path, expectedHash, links) {
+function updateInboxAssociations(app, path, expectedHash, links2) {
   return writeFrontmatterWithExpectedHash(app, path, expectedHash, (fm) => {
-    fm.projects = associationLinks(links.projects);
-    fm.problems = associationLinks(links.problems);
+    fm.projects = associationLinks(links2.projects);
+    fm.problems = associationLinks(links2.problems);
     delete fm.project;
   });
 }
@@ -8372,8 +8669,8 @@ function openPropertyEditor(anchor, options) {
   error.setAttribute("role", "alert");
   const actions = root.createDiv({ cls: "rw-editor-actions" });
   const cancel = actions.createEl("button", { text: "\u53D6\u6D88" });
-  const save = actions.createEl("button", { text: "\u4FDD\u5B58", cls: "mod-cta" });
-  save.dataset.action = "save";
+  const save2 = actions.createEl("button", { text: "\u4FDD\u5B58", cls: "mod-cta" });
+  save2.dataset.action = "save";
   let saving = false;
   let closed = false;
   let highlighted = -1;
@@ -8481,7 +8778,7 @@ function openPropertyEditor(anchor, options) {
     }
   };
   cancel.onclick = close;
-  save.onclick = () => {
+  save2.onclick = () => {
     if (options.mode === "tags" && input.value.trim()) addTag(input.value);
     void commit(options.mode === "tags" ? tags : input.value);
   };
@@ -8682,7 +8979,7 @@ function attachColumnLayout(root, initial, commit) {
     main.inert = !backdrop.hidden;
     focusButton?.setAttribute("aria-pressed", String(preferences.focusMode));
   }
-  const save = () => {
+  const save2 = () => {
     if (!disposed) commit({ ...preferences });
   };
   function toggle(side) {
@@ -8698,7 +8995,7 @@ function attachColumnLayout(root, initial, commit) {
       if (preferences.focusMode) preferences = { ...preferences, focusMode: false, leftCollapsed: side !== "left", rightCollapsed: side !== "right" };
       else preferences = { ...preferences, [side + "Collapsed"]: !preferences[side + "Collapsed"] };
       apply();
-      save();
+      save2();
     }
   }
   function resizeBase() {
@@ -8736,7 +9033,7 @@ function attachColumnLayout(root, initial, commit) {
     drag = void 0;
     if (ended.target.hasPointerCapture?.(ended.pointer)) ended.target.releasePointerCapture(ended.pointer);
     root.classList.remove("rw-resizing-columns");
-    if (persist && ended.changed) save();
+    if (persist && ended.changed) save2();
   }
   toggles.left && listen(toggles.left, "click", () => toggle("left"));
   toggles.right && listen(toggles.right, "click", () => toggle("right"));
@@ -8744,7 +9041,7 @@ function attachColumnLayout(root, initial, commit) {
     preferences = { ...preferences, focusMode: !preferences.focusMode };
     drawer = null;
     apply();
-    save();
+    save2();
   });
   root.querySelectorAll("[data-column-close]").forEach((button) => listen(button, "click", () => toggle(button.dataset.columnClose)));
   for (const side of ["left", "right"]) {
@@ -8771,14 +9068,14 @@ function attachColumnLayout(root, initial, commit) {
     listen(handle, "lostpointercapture", () => endDrag(true));
     listen(handle, "dblclick", () => {
       setWidth(side, limits[side].initial, resizeBase());
-      save();
+      save2();
     });
     listen(handle, "keydown", (event) => {
       if (!["ArrowLeft", "ArrowRight", "Home"].includes(event.key)) return;
       event.preventDefault();
       const base = resizeBase();
       setWidth(side, event.key === "Home" ? limits[side].initial : fitted()[side] + (event.key === "ArrowRight" ? 16 : -16) * (side === "left" ? 1 : -1), base);
-      save();
+      save2();
     });
   }
   listen(root, "pointerdown", (event) => {
@@ -8911,6 +9208,8 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     __publicField(this, "inputFallback");
     __publicField(this, "columnPreferences");
     __publicField(this, "templatePaths");
+    __publicField(this, "progressHeading", "Research");
+    __publicField(this, "progressTemplatePath", "");
     __publicField(this, "columnController");
     __publicField(this, "columnRoot");
     __publicField(this, "snapshot", null);
@@ -8941,6 +9240,8 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     this.dataScope = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
     this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences);
     this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
+    this.progressHeading = columnStorage.progressHeading ?? "Research";
+    this.progressTemplatePath = columnStorage.progressTemplatePath ?? "";
   }
   getViewType() {
     return VIEW_TYPE_RESEARCH_WORKBENCH;
@@ -9075,8 +9376,27 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     this.templatePaths = next;
     if (changed && this.opened && !this.disposed) void this.refresh();
   }
+  setProgressHeading(value) {
+    if (value === this.progressHeading) return;
+    this.progressHeading = value;
+    this.rebuildCachedSnapshot();
+    this.renderCurrent();
+  }
+  setProgressTemplatePath(path) {
+    if (path === this.progressTemplatePath) return;
+    const changed = [path, this.progressTemplatePath].some((value) => value && isPathInDirectories(value, allDataDirectories(this.dataScope)));
+    this.progressTemplatePath = path;
+    if (changed && this.opened && !this.disposed) void this.refresh();
+  }
+  getProgressContext() {
+    const focused = this.snapshot?.problems.filter((problem) => problem.focus) ?? [];
+    return { projectPath: this.projectPath || void 0, problemPath: focused.length === 1 ? focused[0].path : void 0 };
+  }
+  async refreshProgressRecord(path) {
+    await this.refreshAffected(path);
+  }
   isTemplatePath(path) {
-    return Object.values(this.templatePaths).some((templatePath) => templatePath === path);
+    return path === this.progressTemplatePath || Object.values(this.templatePaths).some((templatePath) => templatePath === path);
   }
   requireDirectory(key) {
     const directory = this.dataScope[key][0];
@@ -9151,7 +9471,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
       this.state.expandedNextSteps = [];
     }
     this.state.projectPath = this.projectPath;
-    this.snapshot = buildProjectSnapshot(this.cachedFiles, this.projectPath, { includeArchived: this.state.includeArchived, ...this.dataScope });
+    this.snapshot = buildProjectSnapshot(this.cachedFiles, this.projectPath, { includeArchived: this.state.includeArchived, ...this.dataScope, progressHeading: this.progressHeading });
     this.state.expandedNextSteps = this.state.expandedNextSteps.filter((path) => this.snapshot.problems.some((problem) => problem.path === path));
     this.cachedEvents = buildTimelineEvents(this.cachedFiles, this.snapshot, { recordDirectories: this.dataScope.recordDirectories });
   }
@@ -9229,18 +9549,26 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
       openTask: (path) => void this.openFile(path),
       editTask: (path) => void this.editTask(path),
       associateProblem: () => void this.associateProblem(),
+      recordProgress: (context) => {
+        if (!this.columnStorage.recordResearch) {
+          new import_obsidian10.Notice("\u8BB0\u5F55\u8FDB\u5C55\u529F\u80FD\u5C1A\u672A\u521D\u59CB\u5316\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6\u3002");
+          return;
+        }
+        void this.columnStorage.recordResearch(this.captureContext(context)).catch((error) => new import_obsidian10.Notice(String(error)));
+      },
       recordIdea: (context) => void this.openCapture("new", this.captureContext(context)),
       addExistingNote: (context) => void this.openCapture("reference", this.captureContext(context)),
       openGoals: () => this.navigate({ panel: "goals" }),
       editGoals: () => void this.editGoals(),
       openRecords: () => this.navigate({ panel: "records" }),
+      openRecord: (record) => void this.openProgressSource(record).catch((error) => new import_obsidian10.Notice(String(error))),
       openPendingInbox: () => void this.openGlobalInbox(),
       openInbox: () => this.viewMaterial("project", this.projectPath),
       archive: (path) => void this.archive(path),
       edit: (path) => void this.editProblem(path),
       editProperty: (path, entity, field, anchor) => void this.editInlineProperty(path, entity, field, anchor).catch((error) => new import_obsidian10.Notice(String(error))),
       toggleFocus: (problem) => void this.toggleFocus(problem.path, problem.focus),
-      openEvent: (event) => void this.openFile(event.path),
+      openEvent: (event) => void (event.kind === "record" ? this.openProgressSource(event) : this.openFile(event.path)).catch((error) => new import_obsidian10.Notice(String(error))),
       openPending: (input) => void this.openFile(input.path),
       transitionPending: (input, status) => void this.transitionPending(input.path, status),
       openSource: (entry) => this.openSource(entry),
@@ -9328,8 +9656,8 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     if (!current) throw new Error("\u8D44\u6599\u8BB0\u5F55\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u3002");
     const expectedHash = sha256(raw);
     const candidates = this.candidates();
-    new InboxAssociationsModal(this.app, current, candidates, async (links) => {
-      await updateInboxAssociations(this.app, entry.path, expectedHash, links);
+    new InboxAssociationsModal(this.app, current, candidates, async (links2) => {
+      await updateInboxAssociations(this.app, entry.path, expectedHash, links2);
       await this.refreshAffected(entry.path);
     }, { onClose: () => this.renderCurrent() }).open();
   }
@@ -9343,6 +9671,23 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     const path = resolveAssociationPath(value, this.app.vault.getMarkdownFiles());
     if (path) void this.openFile(path);
     else new import_obsidian10.Notice("\u65E0\u6CD5\u627E\u5230\u5173\u8054\u7684\u6765\u6E90\u7B14\u8BB0\u3002");
+  }
+  async openProgressSource(record) {
+    const file = this.app.vault.getFileByPath(record.path);
+    if (!file) throw new Error("\u8BB0\u5F55\u539F\u6587\u5DF2\u4E0D\u5B58\u5728\u3002");
+    const raw = await this.app.vault.read(file);
+    const entries = parseProgressEntries({ path: file.path, content: raw }, this.progressHeading);
+    let matches = record.entryId ? entries.filter((entry2) => entry2.id === record.entryId) : entries.filter((entry2) => entry2.heading === (record.heading ?? ""));
+    if (!record.entryId) {
+      const group = matches.filter((entry2) => (entry2.group ?? "") === (record.recordGroup ?? ""));
+      if (group.length) matches = group;
+      const unchanged = typeof record.body === "string" ? matches.filter((entry2) => entry2.body === record.body) : [];
+      if (unchanged.length) matches = unchanged;
+    }
+    if (matches.length > 1) throw new Error("\u5B58\u5728\u91CD\u540D\u8BB0\u5F55\uFF0C\u65E0\u6CD5\u786E\u5B9A\u539F\u6587\u4F4D\u7F6E\uFF1B\u8BF7\u6253\u5F00\u65E5\u8BB0\u67E5\u770B\u3002");
+    const entry = matches[0];
+    if (!entry) throw new Error("\u8BB0\u5F55\u5DF2\u79FB\u52A8\u6216\u5220\u9664\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
+    await this.app.workspace.getLeaf("tab").openFile(file, { eState: { line: entry.line } });
   }
   async openNextSteps(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
@@ -9452,8 +9797,8 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
   async editTask(path) {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (!(file instanceof import_obsidian10.TFile)) return;
-    const cache = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-    new EditTaskModal(this.app, { status: String(cache.status ?? "open"), priority: String(cache.priority ?? ""), due: String(cache.due ?? "") }, async (result) => {
+    const cache2 = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    new EditTaskModal(this.app, { status: String(cache2.status ?? "open"), priority: String(cache2.priority ?? ""), due: String(cache2.due ?? "") }, async (result) => {
       try {
         await updateTask(this.app, path, result, sha256(await this.app.vault.read(file)));
         await this.refresh();
@@ -9544,7 +9889,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
 var import_obsidian11 = require("obsidian");
 
 // src/ui/settings-model.ts
-var DEFAULT_SETTINGS = { density: "comfortable", accentMode: "theme", rightRail: "fixed", tagMode: "full", iconStyle: "linear", columnLayout: normalizeColumnPreferences(), templatePaths: DEFAULT_TEMPLATE_PATHS, captureDirectories: normalizeCaptureDirectories(void 0), ...DEFAULT_DATA_SCOPE };
+var DEFAULT_SETTINGS = { progressHeading: "Research", density: "comfortable", accentMode: "theme", rightRail: "fixed", tagMode: "full", iconStyle: "linear", columnLayout: normalizeColumnPreferences(), templatePaths: DEFAULT_TEMPLATE_PATHS, captureDirectories: normalizeCaptureDirectories(void 0), ...DEFAULT_DATA_SCOPE };
 
 // src/ui/settings.ts
 var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingTab {
@@ -9604,7 +9949,15 @@ var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingT
     directorySetting("\u95EE\u9898\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u95EE\u9898\u3002", "problemDirectories", plugin.settings.problemDirectories);
     directorySetting("\u4EFB\u52A1\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u4EFB\u52A1\u3002", "taskDirectories", plugin.settings.taskDirectories);
     directorySetting("\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55", "\u8D44\u6599\u7C7B\u578B\u672A\u5355\u72EC\u914D\u7F6E\u65F6\u4F7F\u7528\u8FD9\u4E9B\u76EE\u5F55\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\u3002", "inputDirectories", plugin.settings.inputDirectories);
-    directorySetting("\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u65E5\u671F\u8BB0\u5F55\u3002", "recordDirectories", plugin.settings.recordDirectories);
+    directorySetting("\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55", "\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u8FDB\u5C55\uFF0C\u5E76\u9650\u5236\u65E5\u8BB0\u5199\u5165\u8303\u56F4\uFF1B\u65E5\u8BB0\u76EE\u5F55\u3001\u65E5\u671F\u683C\u5F0F\u548C\u6A21\u677F\u6CBF\u7528 Daily Notes \u8BBE\u7F6E\u3002", "recordDirectories", plugin.settings.recordDirectories);
+    let progressHeading = plugin.settings.progressHeading;
+    new import_obsidian11.Setting(this.containerEl).setName("\u7814\u7A76\u8BB0\u5F55\u5C0F\u8282\u6807\u9898").setDesc("\u9ED8\u8BA4 Research\uFF0C\u517C\u5BB9\u65E2\u6709\u7814\u7A76\u8BB0\u5F55\u6807\u9898\uFF1B\u4FEE\u6539\u540E\u70B9\u51FB\u4E0B\u65B9\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E\u3002").addText((text) => {
+      text.inputEl.setAttribute("aria-label", "\u7814\u7A76\u8BB0\u5F55\u5C0F\u8282\u6807\u9898");
+      controls.push(text.inputEl);
+      text.setValue(progressHeading).onChange((value) => {
+        progressHeading = value;
+      });
+    });
     new import_obsidian11.Setting(this.containerEl).setName("\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55").setHeading();
     for (const [kind, name] of [["paper", "\u8BBA\u6587\u4FDD\u5B58\u76EE\u5F55"], ["idea", "\u60F3\u6CD5\u4FDD\u5B58\u76EE\u5F55"], ["note", "\u7B14\u8BB0\u4FDD\u5B58\u76EE\u5F55"]]) {
       directorySetting(name, "\u8BFB\u53D6\u3001\u76D1\u542C\u5E76\u7EDF\u8BA1\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u8D44\u6599\u3002\u586B\u5199 Vault \u6839\u76EE\u5F55\u4E0B\u5DF2\u5B58\u5728\u7684\u76F8\u5BF9\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\uFF0C\u5F55\u5165\u65F6\u53EF\u5207\u6362\u3002\u7559\u7A7A\u6CBF\u7528\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u3002", kind, capture[kind]);
@@ -9618,6 +9971,10 @@ var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingT
       if (saving) return;
       error.setText("");
       message.setText("");
+      if (!progressHeading.trim() || /[\r\n#]/.test(progressHeading)) {
+        error.setText("\u7814\u7A76\u8BB0\u5F55\u5C0F\u8282\u6807\u9898\u8BF7\u8F93\u5165\u5355\u884C\u6587\u5B57\uFF0C\u4E0D\u5305\u542B #\u3002");
+        return;
+      }
       const parsed = /* @__PURE__ */ new Map();
       for (const [key, draft] of drafts) {
         try {
@@ -9632,7 +9989,7 @@ var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingT
       controls.forEach((control) => {
         control.disabled = true;
       });
-      const patch = { captureDirectories: { paper: parsed.get("paper"), idea: parsed.get("idea"), note: parsed.get("note") } };
+      const patch = { progressHeading: progressHeading.trim(), captureDirectories: { paper: parsed.get("paper"), idea: parsed.get("idea"), note: parsed.get("note") } };
       scopeKeys.forEach((key) => {
         patch[key] = parsed.get(key);
       });
@@ -9652,36 +10009,521 @@ var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingT
   }
 };
 
+// src/ui/progress-controller.ts
+var import_obsidian15 = require("obsidian");
+
+// src/ui/daily-note-config.ts
+var import_obsidian12 = require("obsidian");
+function normalizeProgressHeading(value) {
+  return typeof value === "string" && value.trim() && !/[\r\n#]/.test(value) ? value.trim() : "Research";
+}
+async function readDailyNoteConfiguration(app) {
+  const adapter = app.vault.adapter;
+  if (!adapter || typeof adapter.exists !== "function" || typeof adapter.read !== "function") return {};
+  const path = (app.vault.configDir || ".obsidian") + "/daily-notes.json";
+  if (!await adapter.exists(path)) return {};
+  let value;
+  try {
+    value = JSON.parse(await adapter.read(path));
+  } catch {
+    throw new Error("\u65E0\u6CD5\u8BFB\u53D6 Daily Notes \u914D\u7F6E\uFF0C\u8BF7\u68C0\u67E5\u65E5\u8BB0\u8BBE\u7F6E\u540E\u91CD\u8BD5\u3002");
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Daily Notes \u914D\u7F6E\u683C\u5F0F\u65E0\u6548\u3002");
+  const data = value;
+  return { folder: typeof data.folder === "string" ? data.folder.trim() : void 0, format: typeof data.format === "string" && data.format.trim() ? data.format : void 0, template: typeof data.template === "string" ? data.template.trim() : void 0 };
+}
+function validateDailyNotePlan(plan) {
+  validateCaptureDirectory(plan.directory);
+  validateMarkdownPath(plan.path);
+  if (plan.path !== plan.directory + "/" + plan.basename + ".md" || /[\\/\r\n]/.test(plan.basename)) throw new Error("\u65E5\u8BB0\u76EE\u6807\u8DEF\u5F84\u65E0\u6548\u3002");
+  if (!plan.recordDirectories.length || !isPathInDirectories(plan.path, plan.recordDirectories)) throw new Error("\u65E5\u8BB0\u76EE\u5F55\u4E0D\u5728\u8FDB\u5C55\u8BB0\u5F55\u8303\u56F4\u5185\uFF0C\u8BF7\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u5BF9\u5E94\u7684\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55\u3002");
+  plan.recordDirectories.forEach(validateCaptureDirectory);
+  if (!plan.sectionHeading.trim() || /[\r\n#]/.test(plan.sectionHeading)) throw new Error("\u7814\u7A76\u8BB0\u5F55\u6807\u9898\u5FC5\u987B\u662F\u5355\u884C\u6807\u9898\uFF0C\u4E0D\u5305\u542B #\u3002");
+  if (plan.templatePath) {
+    validateTemplatePath(plan.templatePath);
+    validateCaptureDirectory(plan.templatePath);
+  }
+}
+async function resolveDailyNotePlan(app, settings, now = /* @__PURE__ */ new Date()) {
+  if (!settings.recordDirectories.length) throw new Error("\u8BF7\u5148\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55\u3002");
+  const configuration = await readDailyNoteConfiguration(app);
+  const folder = configuration.folder ?? settings.recordDirectories[0];
+  validateCaptureDirectory(folder);
+  const filename = import_obsidian12.moment.utc(now).local().format(configuration.format ?? "YYYY-MM-DD");
+  const path = folder + "/" + filename + ".md";
+  const split = path.lastIndexOf("/");
+  const templatePath = configuration.template ? configuration.template.endsWith(".md") ? configuration.template : configuration.template + ".md" : "";
+  const plan = { path, directory: path.slice(0, split), basename: path.slice(split + 1, -3), date: localDate(now), time: import_obsidian12.moment.utc(now).local().format("HH:mm"), sectionHeading: settings.progressHeading?.trim() || "Research", templatePath, recordDirectories: [...settings.recordDirectories], now: new Date(now) };
+  validateDailyNotePlan(plan);
+  return plan;
+}
+function dailyPlanKey(plan) {
+  return JSON.stringify([plan.path, plan.templatePath, plan.sectionHeading]);
+}
+
+// src/ui/modals/progress-capture-modal.ts
+var import_obsidian13 = require("obsidian");
+var ProgressCaptureModal = class extends import_obsidian13.Modal {
+  constructor(app, options) {
+    super(app);
+    this.options = options;
+    __publicField(this, "saving", false);
+    __publicField(this, "committed", false);
+  }
+  close() {
+    if (!this.saving) super.close();
+  }
+  focusBody() {
+    this.contentEl.querySelector("[name=body]")?.focus();
+  }
+  onOpen() {
+    this.contentEl.addClass("rw-modal-form", "rw-progress-modal");
+    this.titleEl.setText("\u8BB0\u5F55\u7814\u7A76\u8FDB\u5C55");
+    const target = this.contentEl.createEl("p", { cls: "rw-form-description rw-progress-destination" });
+    target.setAttribute("aria-live", "polite");
+    target.setText(this.options.destination());
+    const title = createModalField(this.contentEl, { key: "progressTitle", control: "input", value: this.options.initial.title }).input;
+    title.name = "title";
+    const body = createModalField(this.contentEl, { key: "progressBody", control: "textarea", value: this.options.initial.body, required: true }).input;
+    body.name = "body";
+    body.rows = 10;
+    const extras = this.contentEl.createDiv({ cls: "rw-editor-actions" });
+    for (const label of ["Questions", "Next Steps"]) {
+      const add = extras.createEl("button", { text: "+ " + label, type: "button" });
+      add.onclick = () => {
+        const next = insertOptionalProgressSection(body.value, label);
+        body.value = next.body;
+        body.focus();
+        body.setSelectionRange(next.cursor, next.cursor);
+      };
+    }
+    const project = createModalField(this.contentEl, { key: "progressProject", control: "select" }).input;
+    project.name = "project";
+    const problem = createModalField(this.contentEl, { key: "progressProblem", control: "select" }).input;
+    problem.name = "problem";
+    const populate = (select, choices, value, empty) => {
+      select.empty();
+      select.createEl("option", { value: "", text: empty });
+      choices.forEach((choice) => select.createEl("option", { value: choice.path, text: choice.title }));
+      if (value && !choices.some((choice) => choice.path === value)) select.createEl("option", { value, text: value + "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09" });
+      select.value = value;
+    };
+    let initialized = false;
+    const refresh = () => {
+      const projectValue = initialized ? project.value : this.options.initial.projectPath || "";
+      const problemValue = initialized ? problem.value : this.options.initial.problemPath || "";
+      const choices = this.options.candidates();
+      populate(project, choices.projects, projectValue, "\u4E0D\u5173\u8054\u9879\u76EE");
+      populate(problem, choices.problems, problemValue, "\u4E0D\u5173\u8054\u95EE\u9898");
+      target.setText(this.options.destination());
+      initialized = true;
+    };
+    refresh();
+    const error = this.contentEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
+    const actions = this.contentEl.createDiv({ cls: "modal-button-container" });
+    const cancel = actions.createEl("button", { text: "\u53D6\u6D88", type: "button" });
+    cancel.dataset.action = "cancel";
+    cancel.onclick = () => this.close();
+    const save2 = actions.createEl("button", { cls: "mod-cta", text: "\u4FDD\u5B58\u5230\u65E5\u8BB0", type: "button" });
+    save2.dataset.action = "save";
+    const submit = async () => {
+      if (this.saving) return;
+      error.setText("");
+      const cleanedBody = cleanOptionalProgressSections(body.value);
+      if (!cleanedBody.trim()) {
+        error.setText("\u8BF7\u586B\u5199\u8FDB\u5C55\u6B63\u6587\u3002");
+        body.focus();
+        return;
+      }
+      this.saving = true;
+      const controls = Array.from(this.contentEl.querySelectorAll("input,textarea,select,button"));
+      controls.forEach((control) => {
+        control.disabled = true;
+      });
+      try {
+        const result = await this.options.submit({ title: title.value.trim(), body: cleanedBody, projectPath: project.value || void 0, problemPath: problem.value || void 0 });
+        this.committed = true;
+        this.saving = false;
+        this.close();
+        this.options.saved(result);
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+        refresh();
+      } finally {
+        this.saving = false;
+        controls.forEach((control) => {
+          control.disabled = false;
+        });
+      }
+    };
+    save2.onclick = () => void submit();
+    this.contentEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+        event.preventDefault();
+        void submit();
+      }
+    });
+    body.focus();
+  }
+  onClose() {
+    this.contentEl.empty();
+    if (!this.committed) this.options.cancelled();
+  }
+};
+
+// src/ui/progress-writes.ts
+var import_obsidian14 = require("obsidian");
+var writes = /* @__PURE__ */ new WeakMap();
+function renderDailyTemplate(raw, plan) {
+  const content = raw.replace(/\{\{\s*(date|time|title)(?::([^}]+))?\s*\}\}/g, (_match, name, format) => name === "title" ? plan.basename : import_obsidian14.moment.utc(plan.now).local().format(format?.trim() || (name === "date" ? "YYYY-MM-DD" : "HH:mm")));
+  if (/\{\{[\s\S]*?\}\}/.test(content)) throw new Error("\u65E5\u8BB0\u6A21\u677F\u5305\u542B\u672A\u8BC6\u522B\u7684\u53D8\u91CF\uFF0C\u8BF7\u4F7F\u7528\u65E5\u671F\u3001\u65F6\u95F4\u3001\u6807\u9898\u53D8\u91CF\u6216 Templater\u3002");
+  return content;
+}
+function unexpandedTemplate(raw) {
+  let fence = "";
+  for (const line of raw.split(/\r?\n/)) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
+      continue;
+    }
+    if (!fence && /<%/.test(line.replace(/`[^`]*`/g, ""))) return true;
+  }
+  return false;
+}
+async function ensureFolder(app, directory) {
+  let path = "";
+  for (const part of directory.split("/")) {
+    path = path ? path + "/" + part : part;
+    const existing = app.vault.getAbstractFileByPath(path);
+    if (existing) {
+      if (!("children" in existing)) throw new Error("\u65E5\u8BB0\u76EE\u5F55\u88AB\u6587\u4EF6\u5360\u7528\uFF1A" + path);
+      continue;
+    }
+    try {
+      await app.vault.createFolder(path);
+    } catch (error) {
+      const folder = app.vault.getAbstractFileByPath(path);
+      if (!folder || !("children" in folder)) throw error;
+    }
+  }
+}
+async function save(app, plan, draft, references) {
+  validateDailyNotePlan(plan);
+  if (draft.date !== plan.date || draft.time !== plan.time) throw new Error("\u8BB0\u5F55\u65E5\u671F\u6216\u65F6\u95F4\u4E0E\u663E\u793A\u7684\u76EE\u6807\u4E0D\u4E00\u81F4\u3002");
+  appendProgressRecord("", draft, plan.sectionHeading, references);
+  let file = app.vault.getFileByPath(plan.path), owned, initial = "", expandVariables = false;
+  if (!file) {
+    let rawTemplate = "";
+    if (plan.templatePath) {
+      const template = app.vault.getFileByPath(plan.templatePath);
+      if (!template || template.extension !== "md") throw new Error("\u627E\u4E0D\u5230\u65E5\u8BB0\u6A21\u677F\uFF1A" + plan.templatePath);
+      rawTemplate = await app.vault.read(template);
+    }
+    const templater = plan.templatePath && templateUsesTemplater(rawTemplate);
+    initial = templater ? "" : plan.templatePath ? renderDailyTemplate(rawTemplate, plan) : "# " + plan.basename + "\n";
+    if (!templater) validateTemplateFrontmatter(initial);
+    await ensureFolder(app, plan.directory);
+    if (templater) {
+      const result = await createConfiguredNote(app, plan.templatePath, plan.directory, plan.basename, { title: plan.basename, date: plan.date, time: plan.time }, initial);
+      file = app.vault.getFileByPath(result.path);
+      if (!file) throw new Error("\u65E0\u6CD5\u53D6\u5F97\u6A21\u677F\u521B\u5EFA\u7684\u65E5\u8BB0\u3002");
+      initial = result.content;
+      owned = file;
+      expandVariables = true;
+    } else {
+      try {
+        file = await app.vault.create(plan.path, initial);
+        owned = file;
+      } catch (error) {
+        file = app.vault.getFileByPath(plan.path);
+        if (!file) throw error;
+      }
+    }
+  }
+  try {
+    let entry;
+    await app.vault.process(file, (raw) => {
+      if (unexpandedTemplate(raw)) throw new Error("\u65E5\u8BB0\u6A21\u677F\u5C1A\u672A\u6267\u884C\u5B8C\u6210\uFF0C\u8BF7\u5904\u7406\u6A21\u677F\u540E\u91CD\u8BD5\uFF1B\u8FDB\u5C55\u6B63\u6587\u5DF2\u4FDD\u7559\u3002");
+      const prepared = expandVariables ? renderDailyTemplate(raw, plan) : raw;
+      validateTemplateFrontmatter(prepared);
+      const result = appendProgressRecord(prepared, draft, plan.sectionHeading, references);
+      entry = result.entry;
+      return result.content;
+    });
+    if (!entry) throw new Error("\u672A\u80FD\u5B9A\u4F4D\u4FDD\u5B58\u7684\u8FDB\u5C55\u8BB0\u5F55\u3002");
+    return { path: plan.path, entry: { ...entry, path: plan.path } };
+  } catch (error) {
+    if (owned && app.vault.getFileByPath(plan.path) === owned) {
+      const current = await app.vault.read(owned).catch(() => void 0);
+      if (current === initial && typeof app.vault.delete === "function") await app.vault.delete(owned);
+    }
+    throw error;
+  }
+}
+function saveProgressRecord(app, plan, draft, references = app.vault.getMarkdownFiles()) {
+  let queue = writes.get(app);
+  if (!queue) {
+    queue = /* @__PURE__ */ new Map();
+    writes.set(app, queue);
+  }
+  const previous = queue.get(plan.path) ?? Promise.resolve();
+  const task = previous.catch(() => {
+  }).then(() => save(app, plan, draft, references));
+  queue.set(plan.path, task);
+  const clear = () => {
+    if (queue.get(plan.path) === task) queue.delete(plan.path);
+  };
+  void task.then(clear, clear);
+  return task;
+}
+
+// src/ui/progress-controller.ts
+var asMessage = (value) => value instanceof Error ? value.message : String(value);
+function draftId() {
+  return globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+}
+function sourceLink(reference) {
+  return "[[" + reference.path.replace(/\.md$/, "") + "|" + reference.title.replace(/[\r\n\[\]|]/g, " ") + "]]";
+}
+var ProgressController = class {
+  constructor(app, settings, afterSave, clock = () => /* @__PURE__ */ new Date(), templateChanged = () => {
+  }) {
+    this.app = app;
+    this.settings = settings;
+    this.afterSave = afterSave;
+    this.clock = clock;
+    this.templateChanged = templateChanged;
+    __publicField(this, "pending");
+    __publicField(this, "modal");
+    __publicField(this, "disposed", false);
+    __publicField(this, "templatePath", "");
+  }
+  async initialize() {
+    try {
+      const config = await readDailyNoteConfiguration(this.app);
+      this.setTemplate(config.template ? config.template.endsWith(".md") ? config.template : config.template + ".md" : "");
+    } catch {
+      this.setTemplate("");
+    }
+  }
+  setTemplate(path) {
+    if (this.templatePath === path) return;
+    this.templatePath = path;
+    this.templateChanged(path);
+  }
+  isTemplate(path) {
+    return path === this.templatePath || Object.values(this.settings().templatePaths).includes(path);
+  }
+  entities() {
+    const settings = this.settings();
+    const result = [];
+    for (const file of this.app.vault.getMarkdownFiles()) {
+      if (this.isTemplate(file.path)) continue;
+      const project = isPathInDirectories(file.path, settings.projectDirectories), problem = isPathInDirectories(file.path, settings.problemDirectories);
+      if (!project && !problem) continue;
+      const fields = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+      if (fields.type !== "project" && fields.type !== "problem") continue;
+      if (fields.type === "project" ? !project : !problem) continue;
+      result.push({ path: file.path, title: typeof fields.title === "string" && fields.title.trim() ? fields.title.trim() : file.basename, fields, kind: fields.type });
+    }
+    return result.sort((a, b) => a.title.localeCompare(b.title) || a.path.localeCompare(b.path));
+  }
+  candidates() {
+    const entities = this.entities();
+    return { projects: entities.filter((entity) => entity.kind === "project"), problems: entities.filter((entity) => entity.kind === "problem") };
+  }
+  projectForProblem(path, entities) {
+    const related = /* @__PURE__ */ new Set(), ancestors = /* @__PURE__ */ new Set();
+    let current = path;
+    while (current && !ancestors.has(current)) {
+      ancestors.add(current);
+      const entity = entities.find((entity2) => entity2.path === current);
+      if (!entity) break;
+      for (const link of [...stringLinks(entity.fields.project), ...stringLinks(entity.fields.projects), ...stringLinks(entity.fields.up)]) {
+        const resolved = resolveAssociationPath(link, entities);
+        if (resolved && entities.find((entity2) => entity2.path === resolved)?.kind === "project") related.add(resolved);
+      }
+      const parent = stringLinks(entity.fields.up).map((link) => resolveAssociationPath(link, entities)).find((value) => value && entities.find((entity2) => entity2.path === value)?.kind === "problem");
+      current = parent;
+    }
+    for (const entity of entities.filter((entity2) => entity2.kind === "project")) if (stringLinks(entity.fields.problems).some((link) => {
+      const path2 = resolveAssociationPath(link, entities);
+      return !!path2 && ancestors.has(path2);
+    })) related.add(entity.path);
+    return related.size === 1 ? [...related][0] : void 0;
+  }
+  initial(options) {
+    const entities = this.entities(), projects = entities.filter((entity) => entity.kind === "project"), problems = entities.filter((entity) => entity.kind === "problem");
+    const explicit = !!(options.projectPath || options.problemPath);
+    const active = this.app.workspace.getActiveFile?.();
+    const sourcePath = options.sourcePath ?? options.problemPath ?? options.projectPath ?? active?.path;
+    const source2 = sourcePath ? this.app.vault.getFileByPath(sourcePath) : void 0;
+    const fields = source2 ? this.app.metadataCache.getFileCache(source2)?.frontmatter ?? {} : {};
+    const unique = (values, choices) => {
+      const matches = [...new Set(stringLinks(values).map((link) => resolveAssociationPath(link, choices)).filter((value) => !!value))];
+      return matches.length === 1 ? matches[0] : void 0;
+    };
+    let projectPath = options.projectPath, problemPath = options.problemPath;
+    if (!explicit && source2 && !this.isTemplate(source2.path)) {
+      if (problems.some((problem) => problem.path === source2.path)) problemPath = source2.path;
+      else if (projects.some((project) => project.path === source2.path)) projectPath = source2.path;
+      else {
+        problemPath = unique(fields.problems, problems);
+        projectPath = unique([...stringLinks(fields.project), ...stringLinks(fields.projects)], projects);
+      }
+    }
+    if (!projectPath && problemPath) projectPath = this.projectForProblem(problemPath, entities);
+    let body = options.initialBody ?? (!explicit ? this.app.workspace.activeEditor?.editor?.getSelection() ?? "" : "");
+    if (source2 && !entities.some((entity) => entity.path === source2.path) && !this.isTemplate(source2.path) && !isPathInDirectories(source2.path, this.settings().recordDirectories)) {
+      const link = sourceLink({ path: source2.path, title: source2.basename });
+      if (!body.includes(link)) body = body + "\n\n\u76F8\u5173\u6750\u6599\uFF1A" + link;
+    }
+    return { title: "", body, projectPath, problemPath };
+  }
+  recordResearch(options = {}) {
+    if (this.pending) {
+      this.modal?.focusBody();
+      return this.pending;
+    }
+    const task = this.open(options);
+    this.pending = task;
+    const clear = () => {
+      if (this.pending === task) {
+        this.pending = void 0;
+        this.modal = void 0;
+      }
+    };
+    void task.then(clear, clear);
+    return task;
+  }
+  async open(options) {
+    if (this.disposed) throw new Error("\u8BB0\u5F55\u529F\u80FD\u5DF2\u5173\u95ED\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D Workbench\u3002");
+    const now = this.clock(), initial = this.initial(options), id = draftId();
+    let plan, configurationError = "";
+    try {
+      plan = await resolveDailyNotePlan(this.app, this.settings(), now);
+      this.setTemplate(plan.templatePath);
+    } catch (error) {
+      configurationError = asMessage(error);
+    }
+    if (this.disposed) return null;
+    return new Promise((resolve) => {
+      this.modal = new ProgressCaptureModal(this.app, {
+        initial,
+        candidates: () => this.candidates(),
+        destination: () => plan ? "\u4FDD\u5B58\u5230\uFF1A" + plan.path + " \xB7 " + plan.time : configurationError,
+        submit: async (input) => {
+          if (this.disposed) throw new Error("\u8BB0\u5F55\u529F\u80FD\u5DF2\u5173\u95ED\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D Workbench\u3002");
+          const current = await resolveDailyNotePlan(this.app, this.settings(), now);
+          this.setTemplate(current.templatePath);
+          if (!plan || dailyPlanKey(current) !== dailyPlanKey(plan)) {
+            plan = current;
+            throw new Error("\u65E5\u8BB0\u4FDD\u5B58\u4F4D\u7F6E\u6216\u914D\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u786E\u8BA4\u663E\u793A\u7684\u76EE\u6807\u540E\u518D\u6B21\u4FDD\u5B58\u3002");
+          }
+          const choices = this.candidates();
+          const reference = (path, candidates, label) => {
+            if (!path) return void 0;
+            const selected = candidates.find((candidate) => candidate.path === path);
+            if (!selected) throw new Error(label + "\u5DF2\u4E0D\u5728\u914D\u7F6E\u8303\u56F4\u4E2D\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u6216\u6E05\u7A7A\u3002");
+            return selected;
+          };
+          const project = reference(input.projectPath, choices.projects, "\u5173\u8054\u9879\u76EE"), problem = reference(input.problemPath, choices.problems, "\u5173\u8054\u95EE\u9898");
+          const result = await saveProgressRecord(this.app, current, { id, date: current.date, time: current.time, title: input.title, body: input.body, project, problem }, [...choices.projects, ...choices.problems]);
+          if (!this.disposed) {
+            try {
+              await this.afterSave(result);
+            } catch {
+              new import_obsidian15.Notice("\u8FDB\u5C55\u5DF2\u4FDD\u5B58\uFF1B\u5DE5\u4F5C\u53F0\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u5DE5\u4F5C\u53F0\u67E5\u770B\u3002");
+            }
+            this.savedNotice(result, options.sourcePath ?? "");
+          }
+          return result;
+        },
+        saved: (result) => resolve(result),
+        cancelled: () => resolve(null)
+      });
+      this.modal.open();
+    });
+  }
+  savedNotice(result, source2) {
+    if (typeof document === "undefined") {
+      new import_obsidian15.Notice("\u5DF2\u8BB0\u5F55\u5230 " + result.path);
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    fragment.append("\u8FDB\u5C55\u5DF2\u4FDD\u5B58\u3002 ");
+    const link = document.createElement("a");
+    link.href = "#";
+    link.textContent = "\u539F\u6587 / \u4FEE\u6539";
+    link.onclick = (event) => {
+      event.preventDefault();
+      void this.app.workspace.openLinkText(result.path + "#^wb-progress-" + result.entry.id, source2, false);
+    };
+    fragment.append(link);
+    new import_obsidian15.Notice(fragment);
+  }
+  dispose() {
+    this.disposed = true;
+    this.modal?.close();
+  }
+};
+
 // src/main.ts
-var ResearchWorkbenchPlugin = class extends import_obsidian12.Plugin {
+var ResearchWorkbenchPlugin = class extends import_obsidian16.Plugin {
   constructor() {
     super(...arguments);
     __publicField(this, "settings", { ...DEFAULT_SETTINGS });
+    __publicField(this, "progressController");
     __publicField(this, "settingsWrite", Promise.resolve());
   }
   async onload() {
     const loaded = await this.loadData() ?? {};
-    this.settings = { ...DEFAULT_SETTINGS, ...loaded, columnLayout: normalizeColumnPreferences(loaded.columnLayout), templatePaths: normalizeTemplatePaths(loaded.templatePaths), captureDirectories: normalizeCaptureDirectories(loaded.captureDirectories) };
-    this.registerView(VIEW_TYPE_RESEARCH_WORKBENCH, (leaf) => new ResearchWorkbenchView(leaf, this.settings, { preferences: this.settings.columnLayout, templatePaths: this.settings.templatePaths, save: (value) => this.saveColumnPreferences(value) }));
+    this.settings = { ...DEFAULT_SETTINGS, ...loaded, columnLayout: normalizeColumnPreferences(loaded.columnLayout), templatePaths: normalizeTemplatePaths(loaded.templatePaths), captureDirectories: normalizeCaptureDirectories(loaded.captureDirectories), progressHeading: normalizeProgressHeading(loaded.progressHeading) };
+    this.progressController = this.createProgressController();
+    await this.progressController.initialize();
+    this.registerView(VIEW_TYPE_RESEARCH_WORKBENCH, (leaf) => new ResearchWorkbenchView(leaf, this.settings, { preferences: this.settings.columnLayout, templatePaths: this.settings.templatePaths, progressHeading: this.settings.progressHeading, progressTemplatePath: this.progressController?.templatePath, recordResearch: (options) => this.recordResearch(options), save: (value) => this.saveColumnPreferences(value) }));
     this.addSettingTab(new ResearchWorkbenchSettingTab(this.app, this));
     this.addCommand({ id: "open-workbench", name: "Open workbench", callback: () => void this.activate() });
     this.addCommand({ id: "create-project", name: "Create project", callback: () => void this.withView((view) => view.openProjectWizard()) });
     this.addCommand({ id: "create-problem", name: "Create problem", callback: () => void this.withView((view) => view.createProblem()) });
     this.addCommand({ id: "create-task", name: "Create task", callback: () => void this.withView((view) => view.createTask()) });
+    this.addCommand({ id: "record-research", name: "Record Research", callback: () => {
+      void this.recordResearch().catch((error) => new import_obsidian16.Notice(String(error)));
+    } });
     this.addCommand({ id: "record-idea", name: "Record idea", callback: () => void this.withView((view) => view.createPending()) });
     this.addCommand({ id: "open-inbox", name: "Open inbox", callback: () => void this.withView((view) => view.openGlobalInbox()) });
     this.addCommand({ id: "reference-note", name: "Add existing note to inbox", callback: () => void this.withView((view) => view.captureExistingNote()) });
+  }
+  createProgressController() {
+    return new ProgressController(this.app, () => this.settings, async (result) => {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) await leaf.view.refreshProgressRecord(result.path);
+    }, void 0, (path) => {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) leaf.view.setProgressTemplatePath(path);
+    });
+  }
+  recordResearch(options = {}) {
+    this.progressController ?? (this.progressController = this.createProgressController());
+    const active = this.app.workspace.activeLeaf?.view;
+    const context = active instanceof ResearchWorkbenchView ? active.getProgressContext() : {};
+    return this.progressController.recordResearch({ ...context, ...options });
+  }
+  onunload() {
+    this.progressController?.dispose();
   }
   saveSettings(patch = {}) {
     const changes = JSON.parse(JSON.stringify(patch));
     this.settingsWrite = this.settingsWrite.catch(() => {
     }).then(async () => {
-      const next = { ...this.settings, ...changes, templatePaths: normalizeTemplatePaths({ ...this.settings.templatePaths, ...changes.templatePaths }) };
+      const next = { ...this.settings, ...changes, progressHeading: normalizeProgressHeading(changes.progressHeading ?? this.settings.progressHeading), templatePaths: normalizeTemplatePaths({ ...this.settings.templatePaths, ...changes.templatePaths }) };
       await this.saveData(next);
       this.settings = next;
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
         if (changes.templatePaths) leaf.view.setTemplatePaths(next.templatePaths);
         if (["projectDirectories", "problemDirectories", "taskDirectories", "inputDirectories", "recordDirectories", "captureDirectories"].some((key) => key in changes)) leaf.view.setDataScope(next);
+        if ("progressHeading" in changes) leaf.view.setProgressHeading(next.progressHeading);
         if (changes.columnLayout) leaf.view.setColumnPreferences(next.columnLayout);
       }
     });

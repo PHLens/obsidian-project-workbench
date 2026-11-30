@@ -331,7 +331,15 @@ export class ResearchWorkbenchView extends ItemView {
     const file = this.app.vault.getFileByPath(record.path); if (!file) throw new Error('记录原文已不存在。');
     const raw = await this.app.vault.read(file);
     const entries = parseProgressEntries({ path: file.path, content: raw }, this.progressHeading);
-    const entry = record.entryId ? entries.find(entry => entry.id === record.entryId) : entries.find(entry => record.heading ? entry.heading === record.heading : entry.line === record.line);
+    let matches = record.entryId ? entries.filter(entry => entry.id === record.entryId) : entries.filter(entry => entry.heading === (record.heading ?? ''));
+    if (!record.entryId) {
+      const group = matches.filter(entry => (entry.group ?? '') === (record.recordGroup ?? ''));
+      if (group.length) matches = group;
+      const unchanged = typeof record.body === 'string' ? matches.filter(entry => entry.body === record.body) : [];
+      if (unchanged.length) matches = unchanged;
+    }
+    if (matches.length > 1) throw new Error('存在重名记录，无法确定原文位置；请打开日记查看。');
+    const entry = matches[0];
     if (!entry) throw new Error('记录已移动或删除，请刷新后重试。');
     await this.app.workspace.getLeaf('tab').openFile(file, { eState: { line: entry.line } });
   }

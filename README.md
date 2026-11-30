@@ -99,6 +99,20 @@ The workbench title and icon return to the current project home. Header **Back**
 
 Built-in problem notes include a Dataview list under **Reference**. It lists notes whose `problems` property contains the current problem link, across all Vault directories, and excludes notes with `type: project`. Rendering this list requires the Dataview plugin.
 
+## Research progress in daily notes
+
+Use **Record Research** from the command palette or assign it a native Obsidian hotkey. Each problem card also has **Record progress**, and the project progress page offers the same action. All entry points open one form with an optional title, Markdown body, and project/problem associations. Current problem notes and unambiguous material associations are preselected; selected text can prefill the body. Saving leaves the current editor in place.
+
+Configure **Progress record directories** to include the active Daily Notes folder. The plugin follows the device's Daily Notes directory, filename format, and template. When Daily Notes configuration is unavailable, the first record directory and ISO date filenames are used. Daily targets outside the configured record scope are rejected. Directory and research-section edits take effect through **Apply directory settings**.
+
+A missing daily note is created from its configured template. Standard title/date/time variables and optional Templater execution are supported. Records use the local date/time displayed when the form opens. Entries for the same problem share a daily section, with individual timestamped records and stable source identifiers. Unrelated journal sections remain intact. Failed saves retain the draft, and a changed destination requires confirming the newly displayed target.
+
+The progress page and recent timeline display individual linked records. **Original / Edit** opens the current record in its daily source, even after preceding text shifts its line. Existing flat timestamp records, compatible research headings, and linked research bullets remain readable. Plain title mentions and links inside code examples do not create associations. Record parsing reuses the existing scoped file caches.
+
+QuickAdd is optional. [The adapter example](examples/quickadd-record-research.js) forwards an existing QuickAdd shortcut to the native API. When adapting a script shared with other record modes, delegate only its research branch. The Workbench command and buttons work with QuickAdd disabled.
+
+Other integrations can call the enabled plugin's `recordResearch({ projectPath, problemPath, sourcePath, initialBody })` method. Every option is optional; the promise resolves to the saved source/entry or `null` on cancellation. This uses the same dialog and guarded save path as the native command.
+
 ## Adjustable columns and problem cards
 
 Drag the separators to adjust navigation and context widths. Focus a separator and use the arrow keys to resize it; Home or a double click restores its default width. Header controls collapse either side and restore it, and the focus control temporarily shows only the main area. Requested widths and visibility are stored in the active configuration's local `data.json`.
