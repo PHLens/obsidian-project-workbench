@@ -113,6 +113,18 @@ QuickAdd is optional. [The adapter example](examples/quickadd-record-research.js
 
 Other integrations can call the enabled plugin's `recordResearch({ projectPath, problemPath, sourcePath, initialBody })` method. Every option is optional; the promise resolves to the saved source/entry or `null` on cancellation. This uses the same dialog and guarded save path as the native command.
 
+## Research history and validation reasoning
+
+Open **Research history** in the project sidebar to trace research rounds and their explicit continuations. The header shows the project's optional current research question (`research_question`) and tentative paper contribution (`paper_claim`). **Edit research direction** updates those fields with conflict protection.
+
+Each problem card has **Validation plan**: the judgment to test, why it matters, the method or controls, and interpretation criteria. The plan is stored in a delimited Markdown block under `## Validation Plan`; manual text and other sections remain intact. **Record Research** keeps its quick body-first flow and adds an optional reasoning section. By default, saving snapshots the currently selected problem's plan. Individually filled fields override that snapshot, and inheritance can be disabled. Later plan edits do not change historical records.
+
+A round can include its judgment, reason, method, criteria, interpretation, next action with rationale, and a continue/revise/pause/stop decision. Select **Previous records** to add explicit parents and an optional shared continuation reason. Parent candidates load only when expanded. **Continue from here** opens the same native capture form with that round selected as a parent. Record observations stay in the original daily note; readable reasoning and portable Obsidian block links are saved alongside them.
+
+The graph uses chronological rows with branches and only draws explicitly recorded connections. Dates alone do not establish causality. Select a round for full observations, reasoning, source actions, and prior reasoning revisions. Missing context is labeled pending. **Supplement reasoning** preserves the original body and timestamp, labels later additions, and keeps previous reasoning revisions. Legacy records without stable identifiers become eligible parents only after an explicit supplement save; opening or canceling a form does not modify them. Ambiguous source records, unavailable parents, self-links, and cyclic edits are rejected.
+
+Use graph/list mode, problem filtering, zoom, and older/newer navigation. Pages contain at most 40 rounds, and parent actions can navigate across pages. Unavailable, duplicate, or cyclic manually edited references are reported for source inspection. The responsive layout places details below the graph in narrow panes. Selection and capture typing do not reread daily notes; scoped caches and disposed layout observers bound background work.
+
 ## Adjustable columns and problem cards
 
 Drag the separators to adjust navigation and context widths. Focus a separator and use the arrow keys to resize it; Home or a double click restores its default width. Header controls collapse either side and restore it, and the focus control temporarily shows only the main area. Requested widths and visibility are stored in the active configuration's local `data.json`.

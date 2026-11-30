@@ -25,10 +25,105 @@ __export(main_exports, {
   default: () => ResearchWorkbenchPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian16 = require("obsidian");
+var import_obsidian18 = require("obsidian");
 
 // src/ui/workbench-view.ts
-var import_obsidian10 = require("obsidian");
+var import_obsidian14 = require("obsidian");
+
+// src/model/markdown-structure.ts
+function scanMarkdownLines(content, frontmatter = true) {
+  let offset = 0, fence = "", comment = false, yaml = frontmatter && (content.startsWith("---\n") || content.startsWith("---\r\n"));
+  return (content.match(/[^\n]*(?:\n|$)/g) ?? []).filter(Boolean).map((raw, line) => {
+    const text = raw.replace(/\r?\n$/, "");
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
+    const outside = !yaml && !fence && !comment;
+    const plain = outside && !marker && !/^\s*<!--/.test(text);
+    if (yaml) {
+      if (line > 0 && /^---[ \t]*$/.test(text)) yaml = false;
+    } else if (!comment && marker) {
+      if (!fence) fence = marker[1];
+      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
+    } else if (!fence && (comment || /^\s*<!--/.test(text))) comment = !text.includes("-->");
+    const start2 = offset;
+    offset += raw.length;
+    return { text, raw, start: start2, end: offset, line, plain, outside, openAfter: !!fence || comment || yaml };
+  });
+}
+var markdownHeading = (row) => row.plain ? /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*$/.exec(row.text) : null;
+var markdownHeadingText = (match) => match[2].replace(/[ \t]+#+[ \t]*$/, "");
+var normalizeMarkdownText = (value) => value.replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").replace(/(?:\n[ \t]*)+$/, "");
+function nestMarkdownHeadings(value, minimum) {
+  const rows = scanMarkdownLines(normalizeMarkdownText(value), false);
+  if (rows.at(-1)?.openAfter) throw new Error("\u4EE3\u7801\u5757\u6216\u6CE8\u91CA\u5C1A\u672A\u95ED\u5408\u3002");
+  const levels = rows.flatMap((row) => {
+    const match = markdownHeading(row);
+    return match ? [match[1].length] : [];
+  });
+  const shift = Math.max(0, minimum - Math.min(minimum, ...levels));
+  return rows.map((row) => row.plain ? row.raw.replace(/^( {0,3})(#{1,6})(?=[ \t])/, (_match, spaces, hashes) => spaces + "#".repeat(Math.min(6, hashes.length + shift))) : row.raw).join("");
+}
+function ownedMarkdownBlock(raw, start2, end2, frontmatter = false) {
+  const rows = scanMarkdownLines(raw, frontmatter), starts = rows.filter((row) => row.outside && row.text.trim() === start2), ends = rows.filter((row) => row.outside && row.text.trim() === end2);
+  if (!starts.length && !ends.length) return void 0;
+  if (starts.length !== 1 || ends.length !== 1 || starts[0].end > ends[0].start) throw new Error("\u7BA1\u7406\u533A\u5757\u4E0D\u5B8C\u6574\u6216\u91CD\u590D\uFF0C\u8BF7\u5148\u68C0\u67E5\u539F\u6587\u3002");
+  return { start: starts[0].start, end: ends[0].end, body: raw.slice(starts[0].end, ends[0].start) };
+}
+function readMarkdownFields(raw, level, labels) {
+  const rows = scanMarkdownLines(raw, false), result = {};
+  for (let index = 0; index < rows.length; index++) {
+    const match = markdownHeading(rows[index]);
+    if (!match || match[1].length !== level) continue;
+    const key = labels.find(([, label]) => label === markdownHeadingText(match))?.[0];
+    if (!key) continue;
+    let end2 = raw.length;
+    for (const next of rows.slice(index + 1)) {
+      const boundary = markdownHeading(next);
+      if (boundary && boundary[1].length <= level) {
+        end2 = next.start;
+        break;
+      }
+    }
+    result[key] = normalizeMarkdownText(raw.slice(rows[index].end, end2));
+  }
+  return result;
+}
+
+// src/model/validation-plan.ts
+var VALIDATION_FIELDS = [["claim", "\u5F85\u68C0\u9A8C\u5224\u65AD"], ["why", "\u4E3A\u4EC0\u4E48\u505A"], ["method", "\u600E\u6837\u9A8C\u8BC1"], ["criteria", "\u5224\u65AD\u6807\u51C6"]];
+var start = "<!-- workbench-validation-plan -->";
+var end = "<!-- /workbench-validation-plan -->";
+function readValidationPlan(raw) {
+  try {
+    const block = ownedMarkdownBlock(raw, start, end, true);
+    return block ? readMarkdownFields(block.body, 3, VALIDATION_FIELDS) : {};
+  } catch {
+    return {};
+  }
+}
+function writeValidationPlan(raw, plan) {
+  const eol = raw.includes("\r\n") ? "\r\n" : "\n";
+  const text = [start, "", ...VALIDATION_FIELDS.flatMap(([key, label]) => plan[key]?.trim() ? ["### " + label, "", nestMarkdownHeadings(plan[key], 4), ""] : []), end, ""].join("\n").replace(/\r?\n/g, eol);
+  const block = ownedMarkdownBlock(raw, start, end, true);
+  if (block) return raw.slice(0, block.start) + text + raw.slice(block.end);
+  const rows = scanMarkdownLines(raw), section = rows.findIndex((row) => {
+    const match = markdownHeading(row);
+    return match?.[1].length === 2 && ["Validation Plan", "\u9A8C\u8BC1\u8BA1\u5212"].includes(markdownHeadingText(match));
+  });
+  let offset = raw.length, heading = "## Validation Plan" + eol + eol;
+  if (section >= 0) {
+    heading = "";
+    offset = rows.slice(section + 1).find((row) => {
+      const match = markdownHeading(row);
+      return match && match[1].length <= 2;
+    })?.start ?? raw.length;
+  } else offset = rows.find((row) => {
+    const match = markdownHeading(row);
+    return match?.[1].length === 2 && ["Next Step", "Next Steps", "\u4E0B\u4E00\u6B65", "Records", "Reference"].includes(markdownHeadingText(match));
+  })?.start ?? raw.length;
+  if (rows.filter((row) => row.end <= offset).at(-1)?.openAfter) throw new Error("\u539F\u6587\u5B58\u5728\u672A\u95ED\u5408\u7684\u4EE3\u7801\u5757\u6216\u6CE8\u91CA\u3002");
+  const before = raw.slice(0, offset);
+  return before + (before.endsWith(eol + eol) ? "" : eol + eol) + heading + text + eol + raw.slice(offset);
+}
 
 // node_modules/yaml/browser/dist/nodes/identity.js
 var ALIAS = Symbol.for("yaml.alias");
@@ -355,7 +450,7 @@ var Directives = class _Directives {
     return tag[0] === "!" ? tag : `!<${tag}>`;
   }
   toString(doc) {
-    const lines2 = this.yaml.explicit ? [`%YAML ${this.yaml.version || "1.2"}`] : [];
+    const lines = this.yaml.explicit ? [`%YAML ${this.yaml.version || "1.2"}`] : [];
     const tagEntries = Object.entries(this.tags);
     let tagNames;
     if (doc && tagEntries.length > 0 && isNode(doc.contents)) {
@@ -371,9 +466,9 @@ var Directives = class _Directives {
       if (handle === "!!" && prefix === "tag:yaml.org,2002:")
         continue;
       if (!doc || tagNames.some((tn) => tn.startsWith(prefix)))
-        lines2.push(`%TAG ${handle} ${prefix}`);
+        lines.push(`%TAG ${handle} ${prefix}`);
     }
-    return lines2.join("\n");
+    return lines.join("\n");
   }
 };
 Directives.defaultYaml = { explicit: false, version: "1.2" };
@@ -885,12 +980,12 @@ function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth =
     return text;
   const folds = [];
   const escapedFolds = {};
-  let end = lineWidth - indent.length;
+  let end2 = lineWidth - indent.length;
   if (typeof indentAtStart === "number") {
     if (indentAtStart > lineWidth - Math.max(2, minContentWidth))
       folds.push(0);
     else
-      end = lineWidth - indentAtStart;
+      end2 = lineWidth - indentAtStart;
   }
   let split = void 0;
   let prev = void 0;
@@ -901,7 +996,7 @@ function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth =
   if (mode === FOLD_BLOCK) {
     i = consumeMoreIndentedLines(text, i, indent.length);
     if (i !== -1)
-      end = i + endStep;
+      end2 = i + endStep;
   }
   for (let ch; ch = text[i += 1]; ) {
     if (mode === FOLD_QUOTED && ch === "\\") {
@@ -924,7 +1019,7 @@ function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth =
     if (ch === "\n") {
       if (mode === FOLD_BLOCK)
         i = consumeMoreIndentedLines(text, i, indent.length);
-      end = i + indent.length + endStep;
+      end2 = i + indent.length + endStep;
       split = void 0;
     } else {
       if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
@@ -932,10 +1027,10 @@ function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth =
         if (next && next !== " " && next !== "\n" && next !== "	")
           split = i;
       }
-      if (i >= end) {
+      if (i >= end2) {
         if (split) {
           folds.push(split);
-          end = split + endStep;
+          end2 = split + endStep;
           split = void 0;
         } else if (mode === FOLD_QUOTED) {
           while (prev === " " || prev === "	") {
@@ -948,7 +1043,7 @@ function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth =
             return text;
           folds.push(j);
           escapedFolds[j] = true;
-          end = j + endStep;
+          end2 = j + endStep;
           split = void 0;
         } else {
           overflow = true;
@@ -966,36 +1061,36 @@ function foldFlowLines(text, indent, mode = "flow", { indentAtStart, lineWidth =
   let res = text.slice(0, folds[0]);
   for (let i2 = 0; i2 < folds.length; ++i2) {
     const fold = folds[i2];
-    const end2 = folds[i2 + 1] || text.length;
+    const end3 = folds[i2 + 1] || text.length;
     if (fold === 0)
       res = `
-${indent}${text.slice(0, end2)}`;
+${indent}${text.slice(0, end3)}`;
     else {
       if (mode === FOLD_QUOTED && escapedFolds[fold])
         res += `${text[fold]}\\`;
       res += `
-${indent}${text.slice(fold + 1, end2)}`;
+${indent}${text.slice(fold + 1, end3)}`;
     }
   }
   return res;
 }
 function consumeMoreIndentedLines(text, i, indent) {
-  let end = i;
-  let start = i + 1;
-  let ch = text[start];
+  let end2 = i;
+  let start2 = i + 1;
+  let ch = text[start2];
   while (ch === " " || ch === "	") {
-    if (i < start + indent) {
+    if (i < start2 + indent) {
       ch = text[++i];
     } else {
       do {
         ch = text[++i];
       } while (ch && ch !== "\n");
-      end = i;
-      start = i + 1;
-      ch = text[start];
+      end2 = i;
+      start2 = i + 1;
+      ch = text[start2];
     }
   }
-  return end;
+  return end2;
 }
 
 // node_modules/yaml/browser/dist/stringify/stringifyString.js
@@ -1012,12 +1107,12 @@ function lineLengthOverLimit(str, lineWidth, indentLength) {
   const strLen = str.length;
   if (strLen <= limit)
     return false;
-  for (let i = 0, start = 0; i < strLen; ++i) {
+  for (let i = 0, start2 = 0; i < strLen; ++i) {
     if (str[i] === "\n") {
-      if (i - start > limit)
+      if (i - start2 > limit)
         return true;
-      start = i + 1;
-      if (strLen - start <= limit)
+      start2 = i + 1;
+      if (strLen - start2 <= limit)
         return false;
     }
   }
@@ -1031,19 +1126,19 @@ function doubleQuotedString(value, ctx) {
   const minMultiLineLength = ctx.options.doubleQuotedMinMultiLineLength;
   const indent = ctx.indent || (containsDocumentMarker(value) ? "  " : "");
   let str = "";
-  let start = 0;
+  let start2 = 0;
   for (let i = 0, ch = json[i]; ch; ch = json[++i]) {
     if (ch === " " && json[i + 1] === "\\" && json[i + 2] === "n") {
-      str += json.slice(start, i) + "\\ ";
+      str += json.slice(start2, i) + "\\ ";
       i += 1;
-      start = i;
+      start2 = i;
       ch = "\\";
     }
     if (ch === "\\")
       switch (json[i + 1]) {
         case "u":
           {
-            str += json.slice(start, i);
+            str += json.slice(start2, i);
             const code = json.substr(i + 2, 4);
             switch (code) {
               case "0000":
@@ -1077,14 +1172,14 @@ function doubleQuotedString(value, ctx) {
                   str += json.substr(i, 6);
             }
             i += 5;
-            start = i + 1;
+            start2 = i + 1;
           }
           break;
         case "n":
           if (implicitKey || json[i + 2] === '"' || json.length < minMultiLineLength) {
             i += 1;
           } else {
-            str += json.slice(start, i) + "\n\n";
+            str += json.slice(start2, i) + "\n\n";
             while (json[i + 2] === "\\" && json[i + 3] === "n" && json[i + 4] !== '"') {
               str += "\n";
               i += 2;
@@ -1093,14 +1188,14 @@ function doubleQuotedString(value, ctx) {
             if (json[i + 2] === " ")
               str += "\\";
             i += 1;
-            start = i + 1;
+            start2 = i + 1;
           }
           break;
         default:
           i += 1;
       }
   }
-  str = start ? str + json.slice(start) : json;
+  str = start2 ? str + json.slice(start2) : json;
   return implicitKey ? str : foldFlowLines(str, indent, FOLD_QUOTED, getFoldOptions(ctx, false));
 }
 function singleQuotedString(value, ctx) {
@@ -1150,22 +1245,22 @@ function blockString({ comment, type, value }, ctx, onComment, onChompKeep) {
     if (ch !== "\n" && ch !== "	" && ch !== " ")
       break;
   }
-  let end = value.substring(endStart);
-  const endNlPos = end.indexOf("\n");
+  let end2 = value.substring(endStart);
+  const endNlPos = end2.indexOf("\n");
   if (endNlPos === -1) {
     chomp = "-";
-  } else if (value === end || endNlPos !== end.length - 1) {
+  } else if (value === end2 || endNlPos !== end2.length - 1) {
     chomp = "+";
     if (onChompKeep)
       onChompKeep();
   } else {
     chomp = "";
   }
-  if (end) {
-    value = value.slice(0, -end.length);
-    if (end[end.length - 1] === "\n")
-      end = end.slice(0, -1);
-    end = end.replace(blockEndNewlines, `$&${indent}`);
+  if (end2) {
+    value = value.slice(0, -end2.length);
+    if (end2[end2.length - 1] === "\n")
+      end2 = end2.slice(0, -1);
+    end2 = end2.replace(blockEndNewlines, `$&${indent}`);
   }
   let startWithSpace = false;
   let startEnd;
@@ -1179,10 +1274,10 @@ function blockString({ comment, type, value }, ctx, onComment, onChompKeep) {
     else
       break;
   }
-  let start = value.substring(0, startNlPos < startEnd ? startNlPos + 1 : startEnd);
-  if (start) {
-    value = value.substring(start.length);
-    start = start.replace(/\n+/g, `$&${indent}`);
+  let start2 = value.substring(0, startNlPos < startEnd ? startNlPos + 1 : startEnd);
+  if (start2) {
+    value = value.substring(start2.length);
+    start2 = start2.replace(/\n+/g, `$&${indent}`);
   }
   const indentSize = indent ? "2" : "1";
   let header = (startWithSpace ? indentSize : "") + chomp;
@@ -1200,14 +1295,14 @@ function blockString({ comment, type, value }, ctx, onComment, onChompKeep) {
         literalFallback = true;
       };
     }
-    const body = foldFlowLines(`${start}${foldedValue}${end}`, indent, FOLD_BLOCK, foldOptions);
+    const body = foldFlowLines(`${start2}${foldedValue}${end2}`, indent, FOLD_BLOCK, foldOptions);
     if (!literalFallback)
       return `>${header}
 ${indent}${body}`;
   }
   value = value.replace(/\n+/g, `$&${indent}`);
   return `|${header}
-${indent}${start}${value}${end}`;
+${indent}${start2}${value}${end2}`;
 }
 function plainString(item, ctx, onComment, onChompKeep) {
   const { type, value } = item;
@@ -1658,22 +1753,22 @@ function stringifyBlockCollection({ comment, items }, ctx, { blockItemPrefix, fl
   const { indent, options: { commentString } } = ctx;
   const itemCtx = Object.assign({}, ctx, { indent: itemIndent, type: null });
   let chompKeep = false;
-  const lines2 = [];
+  const lines = [];
   for (let i = 0; i < items.length; ++i) {
     const item = items[i];
     let comment2 = null;
     if (isNode(item)) {
       if (!chompKeep && item.spaceBefore)
-        lines2.push("");
-      addCommentBefore(ctx, lines2, item.commentBefore, chompKeep);
+        lines.push("");
+      addCommentBefore(ctx, lines, item.commentBefore, chompKeep);
       if (item.comment)
         comment2 = item.comment;
     } else if (isPair(item)) {
       const ik = isNode(item.key) ? item.key : null;
       if (ik) {
         if (!chompKeep && ik.spaceBefore)
-          lines2.push("");
-        addCommentBefore(ctx, lines2, ik.commentBefore, chompKeep);
+          lines.push("");
+        addCommentBefore(ctx, lines, ik.commentBefore, chompKeep);
       }
     }
     chompKeep = false;
@@ -1682,15 +1777,15 @@ function stringifyBlockCollection({ comment, items }, ctx, { blockItemPrefix, fl
       str2 += lineComment(str2, itemIndent, commentString(comment2));
     if (chompKeep && comment2)
       chompKeep = false;
-    lines2.push(blockItemPrefix + str2);
+    lines.push(blockItemPrefix + str2);
   }
   let str;
-  if (lines2.length === 0) {
+  if (lines.length === 0) {
     str = flowChars.start + flowChars.end;
   } else {
-    str = lines2[0];
-    for (let i = 1; i < lines2.length; ++i) {
-      const line = lines2[i];
+    str = lines[0];
+    for (let i = 1; i < lines.length; ++i) {
+      const line = lines[i];
       str += line ? `
 ${indent}${line}` : "\n";
     }
@@ -1713,22 +1808,22 @@ function stringifyFlowCollection({ items }, ctx, { flowChars, itemIndent }) {
   });
   let reqNewline = false;
   let linesAtValue = 0;
-  const lines2 = [];
+  const lines = [];
   for (let i = 0; i < items.length; ++i) {
     const item = items[i];
     let comment = null;
     if (isNode(item)) {
       if (item.spaceBefore)
-        lines2.push("");
-      addCommentBefore(ctx, lines2, item.commentBefore, false);
+        lines.push("");
+      addCommentBefore(ctx, lines, item.commentBefore, false);
       if (item.comment)
         comment = item.comment;
     } else if (isPair(item)) {
       const ik = isNode(item.key) ? item.key : null;
       if (ik) {
         if (ik.spaceBefore)
-          lines2.push("");
-        addCommentBefore(ctx, lines2, ik.commentBefore, false);
+          lines.push("");
+        addCommentBefore(ctx, lines, ik.commentBefore, false);
         if (ik.comment)
           reqNewline = true;
       }
@@ -1745,12 +1840,12 @@ function stringifyFlowCollection({ items }, ctx, { flowChars, itemIndent }) {
     if (comment)
       reqNewline = true;
     let str = stringify(item, itemCtx, () => comment = null);
-    reqNewline || (reqNewline = lines2.length > linesAtValue || str.includes("\n"));
+    reqNewline || (reqNewline = lines.length > linesAtValue || str.includes("\n"));
     if (i < items.length - 1) {
       str += ",";
     } else if (ctx.options.trailingComma) {
       if (ctx.options.lineWidth > 0) {
-        reqNewline || (reqNewline = lines2.reduce((sum, line) => sum + line.length + 2, 2) + (str.length + 2) > ctx.options.lineWidth);
+        reqNewline || (reqNewline = lines.reduce((sum, line) => sum + line.length + 2, 2) + (str.length + 2) > ctx.options.lineWidth);
       }
       if (reqNewline) {
         str += ",";
@@ -1758,35 +1853,35 @@ function stringifyFlowCollection({ items }, ctx, { flowChars, itemIndent }) {
     }
     if (comment)
       str += lineComment(str, itemIndent, commentString(comment));
-    lines2.push(str);
-    linesAtValue = lines2.length;
+    lines.push(str);
+    linesAtValue = lines.length;
   }
-  const { start, end } = flowChars;
-  if (lines2.length === 0) {
-    return start + end;
+  const { start: start2, end: end2 } = flowChars;
+  if (lines.length === 0) {
+    return start2 + end2;
   } else {
     if (!reqNewline) {
-      const len = lines2.reduce((sum, line) => sum + line.length + 2, 2);
+      const len = lines.reduce((sum, line) => sum + line.length + 2, 2);
       reqNewline = ctx.options.lineWidth > 0 && len > ctx.options.lineWidth;
     }
     if (reqNewline) {
-      let str = start;
-      for (const line of lines2)
+      let str = start2;
+      for (const line of lines)
         str += line ? `
 ${indentStep}${indent}${line}` : "\n";
       return `${str}
-${indent}${end}`;
+${indent}${end2}`;
     } else {
-      return `${start}${fcPadding}${lines2.join(" ")}${fcPadding}${end}`;
+      return `${start2}${fcPadding}${lines.join(" ")}${fcPadding}${end2}`;
     }
   }
 }
-function addCommentBefore({ indent, options: { commentString } }, lines2, comment, chompKeep) {
+function addCommentBefore({ indent, options: { commentString } }, lines, comment, chompKeep) {
   if (comment && chompKeep)
     comment = comment.replace(/^\n+/, "");
   if (comment) {
     const ic = indentComment(commentString(comment), indent);
-    lines2.push(ic.trimStart());
+    lines.push(ic.trimStart());
   }
 }
 
@@ -2302,11 +2397,11 @@ var binary = {
     if (type !== Scalar.QUOTE_DOUBLE) {
       const lineWidth = Math.max(ctx.options.lineWidth - ctx.indent.length, ctx.options.minContentWidth);
       const n = Math.ceil(str.length / lineWidth);
-      const lines2 = new Array(n);
+      const lines = new Array(n);
       for (let i = 0, o = 0; i < n; ++i, o += lineWidth) {
-        lines2[i] = str.substr(o, lineWidth);
+        lines[i] = str.substr(o, lineWidth);
       }
-      str = lines2.join(type === Scalar.BLOCK_LITERAL ? "\n" : " ");
+      str = lines.join(type === Scalar.BLOCK_LITERAL ? "\n" : " ");
     }
     return stringifyString({ comment, type, value: str }, ctx, onComment, onChompKeep);
   }
@@ -2853,35 +2948,35 @@ var Schema = class _Schema {
 
 // node_modules/yaml/browser/dist/stringify/stringifyDocument.js
 function stringifyDocument(doc, options) {
-  const lines2 = [];
+  const lines = [];
   let hasDirectives = options.directives === true;
   if (options.directives !== false && doc.directives) {
     const dir = doc.directives.toString(doc);
     if (dir) {
-      lines2.push(dir);
+      lines.push(dir);
       hasDirectives = true;
     } else if (doc.directives.docStart)
       hasDirectives = true;
   }
   if (hasDirectives)
-    lines2.push("---");
+    lines.push("---");
   const ctx = createStringifyContext(doc, options);
   const { commentString } = ctx.options;
   if (doc.commentBefore) {
-    if (lines2.length !== 1)
-      lines2.unshift("");
+    if (lines.length !== 1)
+      lines.unshift("");
     const cs = commentString(doc.commentBefore);
-    lines2.unshift(indentComment(cs, ""));
+    lines.unshift(indentComment(cs, ""));
   }
   let chompKeep = false;
   let contentComment = null;
   if (doc.contents) {
     if (isNode(doc.contents)) {
       if (doc.contents.spaceBefore && hasDirectives)
-        lines2.push("");
+        lines.push("");
       if (doc.contents.commentBefore) {
         const cs = commentString(doc.contents.commentBefore);
-        lines2.push(indentComment(cs, ""));
+        lines.push(indentComment(cs, ""));
       }
       ctx.forceBlockIndent = !!doc.comment;
       contentComment = doc.contents.comment;
@@ -2890,36 +2985,36 @@ function stringifyDocument(doc, options) {
     let body = stringify(doc.contents, ctx, () => contentComment = null, onChompKeep);
     if (contentComment)
       body += lineComment(body, "", commentString(contentComment));
-    if ((body[0] === "|" || body[0] === ">") && lines2[lines2.length - 1] === "---") {
-      lines2[lines2.length - 1] = `--- ${body}`;
+    if ((body[0] === "|" || body[0] === ">") && lines[lines.length - 1] === "---") {
+      lines[lines.length - 1] = `--- ${body}`;
     } else
-      lines2.push(body);
+      lines.push(body);
   } else {
-    lines2.push(stringify(doc.contents, ctx));
+    lines.push(stringify(doc.contents, ctx));
   }
   if (doc.directives?.docEnd) {
     if (doc.comment) {
       const cs = commentString(doc.comment);
       if (cs.includes("\n")) {
-        lines2.push("...");
-        lines2.push(indentComment(cs, ""));
+        lines.push("...");
+        lines.push(indentComment(cs, ""));
       } else {
-        lines2.push(`... ${cs}`);
+        lines.push(`... ${cs}`);
       }
     } else {
-      lines2.push("...");
+      lines.push("...");
     }
   } else {
     let dc = doc.comment;
     if (dc && chompKeep)
       dc = dc.replace(/^\n+/, "");
     if (dc) {
-      if ((!chompKeep || contentComment) && lines2[lines2.length - 1] !== "")
-        lines2.push("");
-      lines2.push(indentComment(commentString(dc), ""));
+      if ((!chompKeep || contentComment) && lines[lines.length - 1] !== "")
+        lines.push("");
+      lines.push(indentComment(commentString(dc), ""));
     }
   }
-  return lines2.join("\n") + "\n";
+  return lines.join("\n") + "\n";
 }
 
 // node_modules/yaml/browser/dist/doc/Document.js
@@ -3257,9 +3352,9 @@ var prettifyError = (src, lc) => (error) => {
   }
   if (/[^ ]/.test(lineStr)) {
     let count = 1;
-    const end = error.linePos[1];
-    if (end?.line === line && end.col > col) {
-      count = Math.max(1, Math.min(end.col - col, 80 - ci));
+    const end2 = error.linePos[1];
+    if (end2?.line === line && end2.col > col) {
+      count = Math.max(1, Math.min(end2.col - col, 80 - ci));
     }
     const pointer = " ".repeat(ci) + "^".repeat(count);
     error.message += `:
@@ -3285,7 +3380,7 @@ function resolveProps(tokens, { flow, indicator, next, offset, onError, parentIn
   let newlineAfterProp = null;
   let comma = null;
   let found = null;
-  let start = null;
+  let start2 = null;
   for (const token of tokens) {
     if (reqSpace) {
       if (token.type !== "space" && token.type !== "newline" && token.type !== "comma")
@@ -3337,7 +3432,7 @@ function resolveProps(tokens, { flow, indicator, next, offset, onError, parentIn
         if (token.source.endsWith(":"))
           onError(token.offset + token.source.length - 1, "BAD_ALIAS", "Anchor ending in : is ambiguous", true);
         anchor = token;
-        start ?? (start = token.offset);
+        start2 ?? (start2 = token.offset);
         atNewline = false;
         hasSpace = false;
         reqSpace = true;
@@ -3346,7 +3441,7 @@ function resolveProps(tokens, { flow, indicator, next, offset, onError, parentIn
         if (tag)
           onError(token, "MULTIPLE_TAGS", "A node can have at most one tag");
         tag = token;
-        start ?? (start = token.offset);
+        start2 ?? (start2 = token.offset);
         atNewline = false;
         hasSpace = false;
         reqSpace = true;
@@ -3378,7 +3473,7 @@ function resolveProps(tokens, { flow, indicator, next, offset, onError, parentIn
     }
   }
   const last = tokens[tokens.length - 1];
-  const end = last ? last.offset + last.source.length : offset;
+  const end2 = last ? last.offset + last.source.length : offset;
   if (reqSpace && next && next.type !== "space" && next.type !== "newline" && next.type !== "comma" && (next.type !== "scalar" || next.source !== "")) {
     onError(next.offset, "MISSING_CHAR", "Tags and anchors must be separated from the next token by white space");
   }
@@ -3393,8 +3488,8 @@ function resolveProps(tokens, { flow, indicator, next, offset, onError, parentIn
     anchor,
     tag,
     newlineAfterProp,
-    end,
-    start: start ?? end
+    end: end2,
+    start: start2 ?? end2
   };
 }
 
@@ -3437,10 +3532,10 @@ function containsNewline(key) {
 // node_modules/yaml/browser/dist/compose/util-flow-indent-check.js
 function flowIndentCheck(indent, fc, onError) {
   if (fc?.type === "flow-collection") {
-    const end = fc.end[0];
-    if (end.indent === indent && (end.source === "]" || end.source === "}") && containsNewline(fc)) {
+    const end2 = fc.end[0];
+    if (end2.indent === indent && (end2.source === "]" || end2.source === "}") && containsNewline(fc)) {
       const msg = "Flow end indicator should be more indented than parent";
-      onError(end, "BAD_INDENT", msg, true);
+      onError(end2, "BAD_INDENT", msg, true);
     }
   }
 }
@@ -3464,8 +3559,8 @@ function resolveBlockMap({ composeNode: composeNode2, composeEmptyNode: composeE
   let offset = bm.offset;
   let commentEnd = null;
   for (const collItem of bm.items) {
-    const { start, key, sep, value } = collItem;
-    const keyProps = resolveProps(start, {
+    const { start: start2, key, sep, value } = collItem;
+    const keyProps = resolveProps(start2, {
       indicator: "explicit-key-ind",
       next: key ?? sep?.[0],
       offset,
@@ -3492,14 +3587,14 @@ function resolveBlockMap({ composeNode: composeNode2, composeEmptyNode: composeE
         continue;
       }
       if (keyProps.newlineAfterProp || containsNewline(key)) {
-        onError(key ?? start[start.length - 1], "MULTILINE_IMPLICIT_KEY", "Implicit keys need to be on a single line");
+        onError(key ?? start2[start2.length - 1], "MULTILINE_IMPLICIT_KEY", "Implicit keys need to be on a single line");
       }
     } else if (keyProps.found?.indent !== bm.indent) {
       onError(offset, "BAD_INDENT", startColMsg);
     }
     ctx.atKey = true;
     const keyStart = keyProps.end;
-    const keyNode = key ? composeNode2(ctx, key, keyProps, onError) : composeEmptyNode2(ctx, keyStart, start, null, keyProps, onError);
+    const keyNode = key ? composeNode2(ctx, key, keyProps, onError) : composeEmptyNode2(ctx, keyStart, start2, null, keyProps, onError);
     if (ctx.schema.compat)
       flowIndentCheck(bm.indent, key, onError);
     ctx.atKey = false;
@@ -3560,8 +3655,8 @@ function resolveBlockSeq({ composeNode: composeNode2, composeEmptyNode: composeE
     ctx.atKey = false;
   let offset = bs.offset;
   let commentEnd = null;
-  for (const { start, value } of bs.items) {
-    const props = resolveProps(start, {
+  for (const { start: start2, value } of bs.items) {
+    const props = resolveProps(start2, {
       indicator: "seq-item-ind",
       next: value,
       offset,
@@ -3582,7 +3677,7 @@ function resolveBlockSeq({ composeNode: composeNode2, composeEmptyNode: composeE
         continue;
       }
     }
-    const node = value ? composeNode2(ctx, value, props, onError) : composeEmptyNode2(ctx, props.end, start, null, props, onError);
+    const node = value ? composeNode2(ctx, value, props, onError) : composeEmptyNode2(ctx, props.end, start2, null, props, onError);
     if (ctx.schema.compat)
       flowIndentCheck(bs.indent, value, onError);
     offset = node.range[2];
@@ -3593,12 +3688,12 @@ function resolveBlockSeq({ composeNode: composeNode2, composeEmptyNode: composeE
 }
 
 // node_modules/yaml/browser/dist/compose/resolve-end.js
-function resolveEnd(end, offset, reqSpace, onError) {
+function resolveEnd(end2, offset, reqSpace, onError) {
   let comment = "";
-  if (end) {
+  if (end2) {
     let hasSpace = false;
     let sep = "";
-    for (const token of end) {
+    for (const token of end2) {
       const { source: source2, type } = token;
       switch (type) {
         case "space":
@@ -3646,8 +3741,8 @@ function resolveFlowCollection({ composeNode: composeNode2, composeEmptyNode: co
   let offset = fc.offset + fc.start.source.length;
   for (let i = 0; i < fc.items.length; ++i) {
     const collItem = fc.items[i];
-    const { start, key, sep, value } = collItem;
-    const props = resolveProps(start, {
+    const { start: start2, key, sep, value } = collItem;
+    const props = resolveProps(start2, {
       flow: fcName,
       indicator: "explicit-key-ind",
       next: key ?? sep?.[0],
@@ -3687,7 +3782,7 @@ function resolveFlowCollection({ composeNode: composeNode2, composeEmptyNode: co
         onError(props.start, "MISSING_CHAR", `Missing , between ${fcName} items`);
       if (props.comment) {
         let prevItemComment = "";
-        loop: for (const st of start) {
+        loop: for (const st of start2) {
           switch (st.type) {
             case "comma":
             case "space":
@@ -3720,7 +3815,7 @@ function resolveFlowCollection({ composeNode: composeNode2, composeEmptyNode: co
     } else {
       ctx.atKey = true;
       const keyStart = props.end;
-      const keyNode = key ? composeNode2(ctx, key, props, onError) : composeEmptyNode2(ctx, keyStart, start, null, props, onError);
+      const keyNode = key ? composeNode2(ctx, key, props, onError) : composeEmptyNode2(ctx, keyStart, start2, null, props, onError);
       if (isBlock(key))
         onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
       ctx.atKey = false;
@@ -3795,14 +3890,14 @@ function resolveFlowCollection({ composeNode: composeNode2, composeEmptyNode: co
       ee.unshift(ce);
   }
   if (ee.length > 0) {
-    const end = resolveEnd(ee, cePos, ctx.options.strict, onError);
-    if (end.comment) {
+    const end2 = resolveEnd(ee, cePos, ctx.options.strict, onError);
+    if (end2.comment) {
       if (coll.comment)
-        coll.comment += "\n" + end.comment;
+        coll.comment += "\n" + end2.comment;
       else
-        coll.comment = end.comment;
+        coll.comment = end2.comment;
     }
-    coll.range = [fc.offset, cePos, end.offset];
+    coll.range = [fc.offset, cePos, end2.offset];
   } else {
     coll.range = [fc.offset, cePos, cePos];
   }
@@ -3863,32 +3958,32 @@ function composeCollection(CN2, ctx, token, props, onError) {
 
 // node_modules/yaml/browser/dist/compose/resolve-block-scalar.js
 function resolveBlockScalar(ctx, scalar, onError) {
-  const start = scalar.offset;
+  const start2 = scalar.offset;
   const header = parseBlockScalarHeader(scalar, ctx.options.strict, onError);
   if (!header)
-    return { value: "", type: null, comment: "", range: [start, start, start] };
+    return { value: "", type: null, comment: "", range: [start2, start2, start2] };
   const type = header.mode === ">" ? Scalar.BLOCK_FOLDED : Scalar.BLOCK_LITERAL;
-  const lines2 = scalar.source ? splitLines(scalar.source) : [];
-  let chompStart = lines2.length;
-  for (let i = lines2.length - 1; i >= 0; --i) {
-    const content = lines2[i][1];
+  const lines = scalar.source ? splitLines(scalar.source) : [];
+  let chompStart = lines.length;
+  for (let i = lines.length - 1; i >= 0; --i) {
+    const content = lines[i][1];
     if (content === "" || content === "\r")
       chompStart = i;
     else
       break;
   }
   if (chompStart === 0) {
-    const value2 = header.chomp === "+" && lines2.length > 0 ? "\n".repeat(Math.max(1, lines2.length - 1)) : "";
-    let end2 = start + header.length;
+    const value2 = header.chomp === "+" && lines.length > 0 ? "\n".repeat(Math.max(1, lines.length - 1)) : "";
+    let end3 = start2 + header.length;
     if (scalar.source)
-      end2 += scalar.source.length;
-    return { value: value2, type, comment: header.comment, range: [start, end2, end2] };
+      end3 += scalar.source.length;
+    return { value: value2, type, comment: header.comment, range: [start2, end3, end3] };
   }
   let trimIndent = scalar.indent + header.indent;
   let offset = scalar.offset + header.length;
   let contentStart = 0;
   for (let i = 0; i < chompStart; ++i) {
-    const [indent, content] = lines2[i];
+    const [indent, content] = lines[i];
     if (content === "" || content === "\r") {
       if (header.indent === 0 && indent.length > trimIndent)
         trimIndent = indent.length;
@@ -3908,17 +4003,17 @@ function resolveBlockScalar(ctx, scalar, onError) {
     }
     offset += indent.length + content.length + 1;
   }
-  for (let i = lines2.length - 1; i >= chompStart; --i) {
-    if (lines2[i][0].length > trimIndent)
+  for (let i = lines.length - 1; i >= chompStart; --i) {
+    if (lines[i][0].length > trimIndent)
       chompStart = i + 1;
   }
   let value = "";
   let sep = "";
   let prevMoreIndented = false;
   for (let i = 0; i < contentStart; ++i)
-    value += lines2[i][0].slice(trimIndent) + "\n";
+    value += lines[i][0].slice(trimIndent) + "\n";
   for (let i = contentStart; i < chompStart; ++i) {
-    let [indent, content] = lines2[i];
+    let [indent, content] = lines[i];
     offset += indent.length + content.length + 1;
     const crlf = content[content.length - 1] === "\r";
     if (crlf)
@@ -3955,16 +4050,16 @@ function resolveBlockScalar(ctx, scalar, onError) {
     case "-":
       break;
     case "+":
-      for (let i = chompStart; i < lines2.length; ++i)
-        value += "\n" + lines2[i][0].slice(trimIndent);
+      for (let i = chompStart; i < lines.length; ++i)
+        value += "\n" + lines[i][0].slice(trimIndent);
       if (value[value.length - 1] !== "\n")
         value += "\n";
       break;
     default:
       value += "\n";
   }
-  const end = start + header.length + scalar.source.length;
-  return { value, type, comment: header.comment, range: [start, end, end] };
+  const end2 = start2 + header.length + scalar.source.length;
+  return { value, type, comment: header.comment, range: [start2, end2, end2] };
 }
 function parseBlockScalarHeader({ offset, props }, strict, onError) {
   if (props[0].type !== "block-scalar-header") {
@@ -4031,15 +4126,15 @@ function splitLines(source2) {
   const first = split[0];
   const m = first.match(/^( *)/);
   const line0 = m?.[1] ? [m[1], first.slice(m[1].length)] : ["", first];
-  const lines2 = [line0];
+  const lines = [line0];
   for (let i = 1; i < split.length; i += 2)
-    lines2.push([split[i], split[i + 1]]);
-  return lines2;
+    lines.push([split[i], split[i + 1]]);
+  return lines;
 }
 
 // node_modules/yaml/browser/dist/compose/resolve-flow-scalar.js
 function resolveFlowScalar(scalar, strict, onError) {
-  const { offset, type, source: source2, end } = scalar;
+  const { offset, type, source: source2, end: end2 } = scalar;
   let _type;
   let value;
   const _onError = (rel, code, msg) => onError(offset + rel, code, msg);
@@ -4067,7 +4162,7 @@ function resolveFlowScalar(scalar, strict, onError) {
       };
   }
   const valueEnd = offset + source2.length;
-  const re = resolveEnd(end, valueEnd, strict, onError);
+  const re = resolveEnd(end2, valueEnd, strict, onError);
   return {
     value,
     type: _type,
@@ -4403,7 +4498,7 @@ function composeNode(ctx, token, props, onError) {
     node.srcToken = token;
   return node;
 }
-function composeEmptyNode(ctx, offset, before, pos, { spaceBefore, comment, anchor, tag, end }, onError) {
+function composeEmptyNode(ctx, offset, before, pos, { spaceBefore, comment, anchor, tag, end: end2 }, onError) {
   const token = {
     type: "scalar",
     offset: emptyScalarPosition(offset, before, pos),
@@ -4420,18 +4515,18 @@ function composeEmptyNode(ctx, offset, before, pos, { spaceBefore, comment, anch
     node.spaceBefore = true;
   if (comment) {
     node.comment = comment;
-    node.range[2] = end;
+    node.range[2] = end2;
   }
   return node;
 }
-function composeAlias({ options }, { offset, source: source2, end }, onError) {
+function composeAlias({ options }, { offset, source: source2, end: end2 }, onError) {
   const alias = new Alias(source2.substring(1));
   if (alias.source === "")
     onError(offset, "BAD_ALIAS", "Alias cannot be an empty string");
   if (alias.source.endsWith(":"))
     onError(offset + source2.length - 1, "BAD_ALIAS", "Alias ending in : is ambiguous", true);
   const valueEnd = offset + source2.length;
-  const re = resolveEnd(end, valueEnd, options.strict, onError);
+  const re = resolveEnd(end2, valueEnd, options.strict, onError);
   alias.range = [offset, valueEnd, re.offset];
   if (re.comment)
     alias.comment = re.comment;
@@ -4439,7 +4534,7 @@ function composeAlias({ options }, { offset, source: source2, end }, onError) {
 }
 
 // node_modules/yaml/browser/dist/compose/compose-doc.js
-function composeDoc(options, directives, { offset, start, value, end }, onError) {
+function composeDoc(options, directives, { offset, start: start2, value, end: end2 }, onError) {
   const opts = Object.assign({ _directives: directives }, options);
   const doc = new Document(void 0, opts);
   const ctx = {
@@ -4449,9 +4544,9 @@ function composeDoc(options, directives, { offset, start, value, end }, onError)
     options: doc.options,
     schema: doc.schema
   };
-  const props = resolveProps(start, {
+  const props = resolveProps(start2, {
     indicator: "doc-start",
-    next: value ?? end?.[0],
+    next: value ?? end2?.[0],
     offset,
     onError,
     parentIndent: 0,
@@ -4462,9 +4557,9 @@ function composeDoc(options, directives, { offset, start, value, end }, onError)
     if (value && (value.type === "block-map" || value.type === "block-seq") && !props.hasNewline)
       onError(props.end, "MISSING_CHAR", "Block collection cannot start on same line with directives-end marker");
   }
-  doc.contents = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, start, null, props, onError);
+  doc.contents = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, start2, null, props, onError);
   const contentEnd = doc.contents.range[2];
-  const re = resolveEnd(end, contentEnd, false, onError);
+  const re = resolveEnd(end2, contentEnd, false, onError);
   if (re.comment)
     doc.comment = re.comment;
   doc.range = [offset, contentEnd, re.offset];
@@ -4627,14 +4722,14 @@ ${cb}` : comment;
           break;
         }
         this.doc.directives.docEnd = true;
-        const end = resolveEnd(token.end, token.offset + token.source.length, this.doc.options.strict, this.onError);
+        const end2 = resolveEnd(token.end, token.offset + token.source.length, this.doc.options.strict, this.onError);
         this.decorate(this.doc, true);
-        if (end.comment) {
+        if (end2.comment) {
           const dc = this.doc.comment;
           this.doc.comment = dc ? `${dc}
-${end.comment}` : end.comment;
+${end2.comment}` : end2.comment;
         }
-        this.doc.range[2] = end.offset;
+        this.doc.range[2] = end2.offset;
         break;
       }
       default:
@@ -4870,16 +4965,16 @@ var Lexer = class {
     return offset;
   }
   getLine() {
-    let end = this.lineEndPos;
-    if (typeof end !== "number" || end !== -1 && end < this.pos) {
-      end = this.buffer.indexOf("\n", this.pos);
-      this.lineEndPos = end;
+    let end2 = this.lineEndPos;
+    if (typeof end2 !== "number" || end2 !== -1 && end2 < this.pos) {
+      end2 = this.buffer.indexOf("\n", this.pos);
+      this.lineEndPos = end2;
     }
-    if (end === -1)
+    if (end2 === -1)
       return this.atEnd ? this.buffer.substring(this.pos) : null;
-    if (this.buffer[end - 1] === "\r")
-      end -= 1;
-    return this.buffer.substring(this.pos, end);
+    if (this.buffer[end2 - 1] === "\r")
+      end2 -= 1;
+    return this.buffer.substring(this.pos, end2);
   }
   hasChars(n) {
     return this.pos + n <= this.buffer.length;
@@ -5100,21 +5195,21 @@ var Lexer = class {
   }
   *parseQuotedScalar() {
     const quote = this.charAt(0);
-    let end = this.buffer.indexOf(quote, this.pos + 1);
+    let end2 = this.buffer.indexOf(quote, this.pos + 1);
     if (quote === "'") {
-      while (end !== -1 && this.buffer[end + 1] === "'")
-        end = this.buffer.indexOf("'", end + 2);
+      while (end2 !== -1 && this.buffer[end2 + 1] === "'")
+        end2 = this.buffer.indexOf("'", end2 + 2);
     } else {
-      while (end !== -1) {
+      while (end2 !== -1) {
         let n = 0;
-        while (this.buffer[end - 1 - n] === "\\")
+        while (this.buffer[end2 - 1 - n] === "\\")
           n += 1;
         if (n % 2 === 0)
           break;
-        end = this.buffer.indexOf('"', end + 1);
+        end2 = this.buffer.indexOf('"', end2 + 1);
       }
     }
-    const qb = this.buffer.substring(0, end);
+    const qb = this.buffer.substring(0, end2);
     let nl = qb.indexOf("\n", this.pos);
     if (nl !== -1) {
       while (nl !== -1) {
@@ -5124,15 +5219,15 @@ var Lexer = class {
         nl = qb.indexOf("\n", cs);
       }
       if (nl !== -1) {
-        end = nl - (qb[nl - 1] === "\r" ? 2 : 1);
+        end2 = nl - (qb[nl - 1] === "\r" ? 2 : 1);
       }
     }
-    if (end === -1) {
+    if (end2 === -1) {
       if (!this.atEnd)
         return this.setNext("quoted-scalar");
-      end = this.buffer.length;
+      end2 = this.buffer.length;
     }
-    yield* this.pushToIndex(end + 1, false);
+    yield* this.pushToIndex(end2 + 1, false);
     return this.flowLevel ? "flow" : "doc";
   }
   *parseBlockScalarHeader() {
@@ -5224,7 +5319,7 @@ var Lexer = class {
   }
   *parsePlainScalar() {
     const inFlow = this.flowLevel > 0;
-    let end = this.pos - 1;
+    let end2 = this.pos - 1;
     let i = this.pos - 1;
     let ch;
     while (ch = this.buffer[++i]) {
@@ -5232,7 +5327,7 @@ var Lexer = class {
         const next = this.buffer[i + 1];
         if (isEmpty(next) || inFlow && flowIndicatorChars.has(next))
           break;
-        end = i;
+        end2 = i;
       } else if (isEmpty(ch)) {
         let next = this.buffer[i + 1];
         if (ch === "\r") {
@@ -5241,7 +5336,7 @@ var Lexer = class {
             ch = "\n";
             next = this.buffer[i + 1];
           } else
-            end = i;
+            end2 = i;
         }
         if (next === "#" || inFlow && flowIndicatorChars.has(next))
           break;
@@ -5254,13 +5349,13 @@ var Lexer = class {
       } else {
         if (inFlow && flowIndicatorChars.has(ch))
           break;
-        end = i;
+        end2 = i;
       }
     }
     if (!ch && !this.atEnd)
       return this.setNext("plain-scalar");
     yield SCALAR2;
-    yield* this.pushToIndex(end + 1, true);
+    yield* this.pushToIndex(end2 + 1, true);
     return inFlow ? "flow" : "doc";
   }
   *pushCount(n) {
@@ -5386,8 +5481,8 @@ var LineCounter = class {
         return { line: low + 1, col: 1 };
       if (low === 0)
         return { line: 0, col: offset };
-      const start = this.lineStarts[low - 1];
-      return { line: low, col: offset - start + 1 };
+      const start2 = this.lineStarts[low - 1];
+      return { line: low, col: offset - start2 + 1 };
     };
   }
 };
@@ -5756,7 +5851,7 @@ var Parser = class {
   *scalar(scalar) {
     if (this.type === "map-value-ind") {
       const prev = getPrevProps(this.peek(2));
-      const start = getFirstKeyStartProps(prev);
+      const start2 = getFirstKeyStartProps(prev);
       let sep;
       if (scalar.end) {
         sep = scalar.end;
@@ -5768,7 +5863,7 @@ var Parser = class {
         type: "block-map",
         offset: scalar.offset,
         indent: scalar.indent,
-        items: [{ start, key: scalar, sep }]
+        items: [{ start: start2, key: scalar, sep }]
       };
       this.onKeyLine = true;
       this.stack[this.stack.length - 1] = map2;
@@ -5807,10 +5902,10 @@ var Parser = class {
       case "newline":
         this.onKeyLine = false;
         if (it.value) {
-          const end = "end" in it.value ? it.value.end : void 0;
-          const last = Array.isArray(end) ? end[end.length - 1] : void 0;
+          const end2 = "end" in it.value ? it.value.end : void 0;
+          const last = Array.isArray(end2) ? end2[end2.length - 1] : void 0;
           if (last?.type === "comment")
-            end?.push(this.sourceToken);
+            end2?.push(this.sourceToken);
           else
             map2.items.push({ start: [this.sourceToken] });
         } else if (it.sep) {
@@ -5828,10 +5923,10 @@ var Parser = class {
         } else {
           if (this.atIndentedComment(it.start, map2.indent)) {
             const prev = map2.items[map2.items.length - 2];
-            const end = prev?.value?.end;
-            if (Array.isArray(end)) {
-              arrayPushArray(end, it.start);
-              end.push(this.sourceToken);
+            const end2 = prev?.value?.end;
+            if (Array.isArray(end2)) {
+              arrayPushArray(end2, it.start);
+              end2.push(this.sourceToken);
               map2.items.pop();
               return;
             }
@@ -5843,7 +5938,7 @@ var Parser = class {
     if (this.indent >= map2.indent) {
       const atMapIndent = !this.onKeyLine && this.indent === map2.indent;
       const atNextItem = atMapIndent && (it.sep || it.explicitKey) && this.type !== "seq-item-ind";
-      let start = [];
+      let start2 = [];
       if (atNextItem && it.sep && !it.value) {
         const nl = [];
         for (let i = 0; i < it.sep.length; ++i) {
@@ -5863,14 +5958,14 @@ var Parser = class {
           }
         }
         if (nl.length >= 2)
-          start = it.sep.splice(nl[1]);
+          start2 = it.sep.splice(nl[1]);
       }
       switch (this.type) {
         case "anchor":
         case "tag":
           if (atNextItem || it.value) {
-            start.push(this.sourceToken);
-            map2.items.push({ start });
+            start2.push(this.sourceToken);
+            map2.items.push({ start: start2 });
             this.onKeyLine = true;
           } else if (it.sep) {
             it.sep.push(this.sourceToken);
@@ -5883,8 +5978,8 @@ var Parser = class {
             it.start.push(this.sourceToken);
             it.explicitKey = true;
           } else if (atNextItem || it.value) {
-            start.push(this.sourceToken);
-            map2.items.push({ start, explicitKey: true });
+            start2.push(this.sourceToken);
+            map2.items.push({ start: start2, explicitKey: true });
           } else {
             this.stack.push({
               type: "block-map",
@@ -5901,12 +5996,12 @@ var Parser = class {
               if (includesToken(it.start, "newline")) {
                 Object.assign(it, { key: null, sep: [this.sourceToken] });
               } else {
-                const start2 = getFirstKeyStartProps(it.start);
+                const start3 = getFirstKeyStartProps(it.start);
                 this.stack.push({
                   type: "block-map",
                   offset: this.offset,
                   indent: this.indent,
-                  items: [{ start: start2, key: null, sep: [this.sourceToken] }]
+                  items: [{ start: start3, key: null, sep: [this.sourceToken] }]
                 });
               }
             } else if (it.value) {
@@ -5916,10 +6011,10 @@ var Parser = class {
                 type: "block-map",
                 offset: this.offset,
                 indent: this.indent,
-                items: [{ start, key: null, sep: [this.sourceToken] }]
+                items: [{ start: start2, key: null, sep: [this.sourceToken] }]
               });
             } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
-              const start2 = getFirstKeyStartProps(it.start);
+              const start3 = getFirstKeyStartProps(it.start);
               const key = it.key;
               const sep = it.sep;
               sep.push(this.sourceToken);
@@ -5929,10 +6024,10 @@ var Parser = class {
                 type: "block-map",
                 offset: this.offset,
                 indent: this.indent,
-                items: [{ start: start2, key, sep }]
+                items: [{ start: start3, key, sep }]
               });
-            } else if (start.length > 0) {
-              it.sep = it.sep.concat(start, this.sourceToken);
+            } else if (start2.length > 0) {
+              it.sep = it.sep.concat(start2, this.sourceToken);
             } else {
               it.sep.push(this.sourceToken);
             }
@@ -5940,7 +6035,7 @@ var Parser = class {
             if (!it.sep) {
               Object.assign(it, { key: null, sep: [this.sourceToken] });
             } else if (it.value || atNextItem) {
-              map2.items.push({ start, key: null, sep: [this.sourceToken] });
+              map2.items.push({ start: start2, key: null, sep: [this.sourceToken] });
             } else if (includesToken(it.sep, "map-value-ind")) {
               this.stack.push({
                 type: "block-map",
@@ -5960,7 +6055,7 @@ var Parser = class {
         case "double-quoted-scalar": {
           const fs = this.flowScalar(this.type);
           if (atNextItem || it.value) {
-            map2.items.push({ start, key: fs, sep: [] });
+            map2.items.push({ start: start2, key: fs, sep: [] });
             this.onKeyLine = true;
           } else if (it.sep) {
             this.stack.push(fs);
@@ -5984,7 +6079,7 @@ var Parser = class {
                 return;
               }
             } else if (atMapIndent) {
-              map2.items.push({ start });
+              map2.items.push({ start: start2 });
             }
             this.stack.push(bv);
             return;
@@ -6000,10 +6095,10 @@ var Parser = class {
     switch (this.type) {
       case "newline":
         if (it.value) {
-          const end = "end" in it.value ? it.value.end : void 0;
-          const last = Array.isArray(end) ? end[end.length - 1] : void 0;
+          const end2 = "end" in it.value ? it.value.end : void 0;
+          const last = Array.isArray(end2) ? end2[end2.length - 1] : void 0;
           if (last?.type === "comment")
-            end?.push(this.sourceToken);
+            end2?.push(this.sourceToken);
           else
             seq2.items.push({ start: [this.sourceToken] });
         } else
@@ -6016,10 +6111,10 @@ var Parser = class {
         else {
           if (this.atIndentedComment(it.start, seq2.indent)) {
             const prev = seq2.items[seq2.items.length - 2];
-            const end = prev?.value?.end;
-            if (Array.isArray(end)) {
-              arrayPushArray(end, it.start);
-              end.push(this.sourceToken);
+            const end2 = prev?.value?.end;
+            if (Array.isArray(end2)) {
+              arrayPushArray(end2, it.start);
+              end2.push(this.sourceToken);
               seq2.items.pop();
               return;
             }
@@ -6121,7 +6216,7 @@ var Parser = class {
         yield* this.step();
       } else if (this.type === "map-value-ind" && parent.type !== "flow-collection") {
         const prev = getPrevProps(parent);
-        const start = getFirstKeyStartProps(prev);
+        const start2 = getFirstKeyStartProps(prev);
         fixFlowSeqItems(fc);
         const sep = fc.end.splice(1, fc.end.length);
         sep.push(this.sourceToken);
@@ -6129,7 +6224,7 @@ var Parser = class {
           type: "block-map",
           offset: fc.offset,
           indent: fc.indent,
-          items: [{ start, key: fc, sep }]
+          items: [{ start: start2, key: fc, sep }]
         };
         this.onKeyLine = true;
         this.stack[this.stack.length - 1] = map2;
@@ -6188,35 +6283,35 @@ var Parser = class {
       case "explicit-key-ind": {
         this.onKeyLine = true;
         const prev = getPrevProps(parent);
-        const start = getFirstKeyStartProps(prev);
-        start.push(this.sourceToken);
+        const start2 = getFirstKeyStartProps(prev);
+        start2.push(this.sourceToken);
         return {
           type: "block-map",
           offset: this.offset,
           indent: this.indent,
-          items: [{ start, explicitKey: true }]
+          items: [{ start: start2, explicitKey: true }]
         };
       }
       case "map-value-ind": {
         this.onKeyLine = true;
         const prev = getPrevProps(parent);
-        const start = getFirstKeyStartProps(prev);
+        const start2 = getFirstKeyStartProps(prev);
         return {
           type: "block-map",
           offset: this.offset,
           indent: this.indent,
-          items: [{ start, key: null, sep: [this.sourceToken] }]
+          items: [{ start: start2, key: null, sep: [this.sourceToken] }]
         };
       }
     }
     return null;
   }
-  atIndentedComment(start, indent) {
+  atIndentedComment(start2, indent) {
     if (this.type !== "comment")
       return false;
     if (this.indent <= indent)
       return false;
-    return start.every((st) => st.type === "newline" || st.type === "space");
+    return start2.every((st) => st.type === "newline" || st.type === "space");
   }
   *documentEnd(docEnd) {
     if (this.type !== "doc-mode") {
@@ -6499,32 +6594,58 @@ function filterInbox(entries, filters, files) {
   return filtered.filter((entry) => (!filters.view || filters.view === "all" || (filters.view === "pending" ? entry.status === "pending" : PROCESSED_STATES.includes(entry.status))) && (!filters.kind || filters.kind === "all" || entry.kind === filters.kind) && (!query || [entry.title, entry.summary, entry.sourceValue, ...entry.projects, ...entry.problems].some((value) => value?.toLocaleLowerCase().includes(query))));
 }
 
+// src/model/research-reasoning.ts
+var RESEARCH_DECISIONS = { uncertain: "\u5C1A\u5F85\u5224\u65AD", continue: "\u7EE7\u7EED\u9A8C\u8BC1", revise: "\u4FEE\u6B63\u5224\u65AD", pause: "\u6682\u65F6\u6401\u7F6E", stop: "\u505C\u6B62\u8DEF\u7EBF" };
+var REASONING_FIELDS = [["claim", "\u5F85\u68C0\u9A8C\u5224\u65AD"], ["why", "\u4E3A\u4EC0\u4E48\u505A"], ["method", "\u600E\u6837\u9A8C\u8BC1"], ["criteria", "\u5224\u65AD\u6807\u51C6"], ["interpretation", "\u5982\u4F55\u7406\u89E3"], ["next", "\u4E0B\u4E00\u6B65\u4E0E\u7406\u7531"], ["linkReason", "\u627F\u63A5\u7406\u7531"]];
+function normalizeReasoning(value) {
+  const source2 = value && typeof value === "object" ? value : {};
+  const result = {};
+  for (const [key] of REASONING_FIELDS) if (typeof source2[key] === "string" && source2[key].trim()) result[key] = normalizeMarkdownText(source2[key]);
+  if (typeof source2.decision === "string" && source2.decision in RESEARCH_DECISIONS && source2.decision !== "uncertain") result.decision = source2.decision;
+  if (Array.isArray(source2.parents)) {
+    const parents = source2.parents.filter((parent) => !!parent && typeof parent.path === "string" && typeof parent.entryId === "string" && typeof parent.blockId === "string");
+    if (parents.length) result.parents = [...new Map(parents.map((parent) => [parent.path + "#" + parent.blockId, { path: parent.path, entryId: parent.entryId, blockId: parent.blockId, ...parent.title ? { title: parent.title } : {} }])).values()];
+  }
+  return result;
+}
+function hasReasoning(value) {
+  return Object.keys(normalizeReasoning(value)).length > 0;
+}
+function renderReasoning(value, id) {
+  const data = normalizeReasoning(value);
+  if (!hasReasoning(data)) return "";
+  const sections = [];
+  for (const [key, label] of REASONING_FIELDS) if (data[key]) sections.push("##### " + label + "\n\n" + nestMarkdownHeadings(data[key], 6));
+  if (data.decision) sections.push("##### \u63A8\u8FDB\u51B3\u5B9A\n\n" + RESEARCH_DECISIONS[data.decision]);
+  if (data.parents?.length) sections.push("##### \u627F\u63A5\u8BB0\u5F55\n\n" + data.parents.map((parent) => {
+    if (!parent.path.endsWith(".md") || /[\r\n\[\]|#]/.test(parent.path) || !/^[A-Za-z0-9-]+$/.test(parent.blockId)) throw new Error("\u627F\u63A5\u8BB0\u5F55\u5F15\u7528\u65E0\u6548\u3002");
+    return "- [[" + parent.path.slice(0, -3) + "#^" + parent.blockId + "|" + (parent.title ?? parent.path).replace(/[\r\n\[\]|]/g, " ") + "]]";
+  }).join("\n"));
+  return "<!-- workbench-reasoning:" + id + " -->\n\n" + sections.join("\n\n") + "\n\n<!-- /workbench-reasoning:" + id + " -->";
+}
+function readReasoning(raw, id) {
+  const block = ownedMarkdownBlock(raw, "<!-- workbench-reasoning:" + id + " -->", "<!-- /workbench-reasoning:" + id + " -->");
+  if (!block) return void 0;
+  const values = readMarkdownFields(block.body, 5, [...REASONING_FIELDS, ["decision", "\u63A8\u8FDB\u51B3\u5B9A"], ["parents", "\u627F\u63A5\u8BB0\u5F55"]]);
+  const result = {};
+  for (const [key] of REASONING_FIELDS) if (values[key]) result[key] = values[key];
+  const decision = Object.entries(RESEARCH_DECISIONS).find(([key, label]) => values.decision === key || values.decision === label)?.[0];
+  if (decision && decision !== "uncertain") result.decision = decision;
+  const parentText = scanMarkdownLines(values.parents ?? "", false).filter((row) => row.plain).map((row) => row.text).join("\n").replace(/<!--[\s\S]*?(?:-->|$)/g, "").replace(/(`+)[\s\S]*?\1/g, "");
+  const parents = [...parentText.matchAll(/\[\[([^\]\r\n]+)#\^([A-Za-z0-9-]+)(?:\|([^\]\r\n]+))?\]\]/g)].map((match) => ({ path: match[1].endsWith(".md") ? match[1] : match[1] + ".md", entryId: match[2].startsWith("wb-progress-") ? match[2].slice(12) : match[2], blockId: match[2], title: match[3] }));
+  if (parents.length) result.parents = parents;
+  return { ...block, reasoning: normalizeReasoning(result) };
+}
+function readReasoningRevisions(value) {
+  return Array.isArray(value) ? value.filter((item) => item && typeof item.at === "string").map((item) => ({ at: item.at, reasoning: normalizeReasoning(item.reasoning) })) : [];
+}
+
 // src/model/progress-markdown.ts
 var aliases = ["Research", "TIL", "\u7814\u7A76\u8BB0\u5F55", "Research Delta"];
 var oneLine = (value) => value.replace(/[\r\n\t]+/g, " ").replace(/\s+/g, " ").trim();
 var clean = (value) => value.replace(/\r\n?/g, "\n").replace(/^(?:[ \t]*\n)+/, "").replace(/(?:\n[ \t]*)+$/, "");
-var heading = (row) => row.plain ? /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*$/.exec(row.text) : null;
-var headingText = (match) => match[2].replace(/[ \t]+#+[ \t]*$/, "");
-var links = (text) => [...new Set([...lines(text).filter((row) => row.plain).map((row) => row.text.replace(/(`+)[\s\S]*?\1/g, "")).join("\n").matchAll(/!?\[\[([^\]\r\n]+)\]\]/g)].map((match) => normalizeLink(match[0])).filter((value) => !!value))];
+var links = (text) => [...new Set([...scanMarkdownLines(text).filter((row) => row.plain).map((row) => row.text.replace(/(`+)[\s\S]*?\1/g, "")).join("\n").matchAll(/!?\[\[([^\]\r\n]+)\]\]/g)].map((match) => normalizeLink(match[0])).filter((value) => !!value))];
 var cache = /* @__PURE__ */ new WeakMap();
-function lines(content, frontmatter = true) {
-  let offset = 0, fence = "", comment = false, yaml = frontmatter && (content.startsWith("---\n") || content.startsWith("---\r\n"));
-  return (content.match(/[^\n]*(?:\n|$)/g) ?? []).filter(Boolean).map((raw, line) => {
-    const text = raw.replace(/\r?\n$/, "");
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
-    const outside = !yaml && !fence && !comment;
-    const plain = outside && !marker && !/^\s*<!--/.test(text);
-    if (yaml) {
-      if (line > 0 && /^---[ \t]*$/.test(text)) yaml = false;
-    } else if (!comment && marker) {
-      if (!fence) fence = marker[1];
-      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = "";
-    } else if (!fence && (comment || /^\s*<!--/.test(text))) comment = !text.includes("-->");
-    const start = offset;
-    offset += raw.length;
-    return { text, raw, start, end: offset, line, plain, outside, openAfter: !!fence || comment || yaml };
-  });
-}
 function sectionName(value) {
   const name = value.trim();
   if (!name || /[\r\n#]/.test(name)) throw new Error("\u7814\u7A76\u8BB0\u5F55\u6807\u9898\u5FC5\u987B\u662F\u5355\u884C\u6807\u9898\uFF0C\u4E0D\u5305\u542B #\u3002");
@@ -6534,26 +6655,26 @@ function sectionRanges(rows, length, section) {
   const names = /* @__PURE__ */ new Set([section, ...aliases]);
   const result = [];
   for (let index = 0; index < rows.length; index++) {
-    const match = heading(rows[index]);
-    if (!match || match[1].length !== 2 || !names.has(headingText(match))) continue;
-    let end = length;
+    const match = markdownHeading(rows[index]);
+    if (!match || match[1].length !== 2 || !names.has(markdownHeadingText(match))) continue;
+    let end2 = length;
     for (let next = index + 1; next < rows.length; next++) {
-      const row = rows[next], boundary = heading(row);
+      const row = rows[next], boundary = markdownHeading(row);
       if (row.plain && /^> ?\[![\w-]+\][+-]? Investment[ \t]*$/i.test(row.text)) {
-        end = row.start;
+        end2 = row.start;
         break;
       }
-      if (boundary && boundary[1].length === 3 && headingText(boundary) === "Reference") {
+      if (boundary && boundary[1].length === 3 && markdownHeadingText(boundary) === "Reference") {
         const previous = rows.slice(index + 1, next).filter((item) => item.text.trim()).at(-1);
-        end = previous?.plain && previous.text.trim() === "---" ? previous.start : row.start;
+        end2 = previous?.plain && previous.text.trim() === "---" ? previous.start : row.start;
         break;
       }
       if (boundary && boundary[1].length <= 2) {
-        end = row.start;
+        end2 = row.start;
         break;
       }
     }
-    result.push({ start: rows[index].end, end, name: headingText(match) });
+    result.push({ start: rows[index].end, end: end2, name: markdownHeadingText(match) });
   }
   return result;
 }
@@ -6562,10 +6683,10 @@ function sectionRange(rows, length, section) {
   return ranges.find((range) => range.name === section) ?? ranges[0];
 }
 function nativeBody(body) {
-  const rows = lines(clean(body), false);
+  const rows = scanMarkdownLines(clean(body), false);
   if (rows.at(-1)?.openAfter) throw new Error("\u6B63\u6587\u5B58\u5728\u672A\u95ED\u5408\u7684\u4EE3\u7801\u5757\u6216\u6CE8\u91CA\uFF0C\u8BF7\u5148\u8865\u9F50\u3002");
   const levels = rows.flatMap((row) => {
-    const match = heading(row);
+    const match = markdownHeading(row);
     return match ? [match[1].length] : [];
   });
   const shift = Math.max(0, 5 - Math.min(5, ...levels));
@@ -6582,7 +6703,7 @@ function metadata(rows, hasHeader) {
   const index = rows.findIndex((row2, index2) => index2 >= (hasHeader ? 1 : 0) && !!row2.text.trim());
   const row = rows[index];
   if (!row?.outside) return void 0;
-  const value = /^<!-- workbench-progress (\{.*\}) -->[ \t]*$/.exec(row.text)?.[1];
+  const value = /^ {0,3}<!-- workbench-progress (\{.*\}) -->[ \t]*$/.exec(row.text)?.[1];
   try {
     const parsed = value ? JSON.parse(value) : void 0;
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) && typeof parsed.id === "string" ? { value: parsed, index } : void 0;
@@ -6599,7 +6720,7 @@ function structuredAssociation(stored, visible) {
 function parseProgressEntries(file, section = "Research") {
   const previous = cache.get(file);
   if (previous?.content === file.content && previous.section === section) return previous.entries;
-  const rows = lines(file.content), ranges = sectionRanges(rows, file.content.length, section);
+  const rows = scanMarkdownLines(file.content), ranges = sectionRanges(rows, file.content.length, section);
   const entries = [];
   if (!ranges.length) {
     cache.set(file, { content: file.content, section, entries });
@@ -6607,10 +6728,10 @@ function parseProgressEntries(file, section = "Research") {
   }
   for (const range of ranges) {
     let group = "", current;
-    const finish = (end) => {
+    const finish = (end2) => {
       if (!current) return;
-      const raw = file.content.slice(current.row.start, end), rawRows = lines(raw, false);
-      const marker = current.level === 4 ? metadata(rawRows, true) : void 0, meta = marker?.value;
+      const raw = file.content.slice(current.row.start, end2), rawRows = scanMarkdownLines(raw, false);
+      const marker = metadata(rawRows, true), meta = marker?.value;
       let last = rawRows.length - 1;
       while (last >= 0 && !rawRows[last].text.trim()) last--;
       const terminal = last >= 0 && rawRows[last].plain ? /^\^(wb-progress-([A-Za-z0-9-]+)|rd-[A-Za-z0-9-]+)[ \t]*$/.exec(rawRows[last].text) : null;
@@ -6623,13 +6744,33 @@ function parseProgressEntries(file, section = "Research") {
         if (projectLink) body = clean(body.slice(first.length));
       }
       const groupLink = /^\[\[[^\]\r\n]+\]\]$/.test(current.group) ? current.group : void 0;
+      const id = meta && typeof meta.id === "string" ? meta.id : terminal ? terminal[2] ?? terminal[1] : !current.level ? /\^(rd-[A-Za-z0-9-]+)[ \t]*$/.exec(current.row.text)?.[1] : void 0;
+      let reasoning, reasoningIssue;
+      if (id) {
+        try {
+          const block = readReasoning(body, id);
+          if (block) {
+            reasoning = block.reasoning;
+            body = clean(body.slice(0, block.start) + body.slice(block.end));
+          }
+        } catch {
+          reasoningIssue = "\u63A8\u7406\u533A\u5757\u9700\u68C0\u67E5";
+        }
+      }
       const time = /^(\d{2}:\d{2})/.exec(current.text)?.[1];
-      const title = meta && typeof meta.title === "string" ? meta.title : current.text.replace(/^\d{2}:\d{2}(?: \(\d+\))?(?: · )?/, "").replace(/^[-*+]\s+/, "").trim();
+      const title = meta && meta.associationMode !== "legacy" && typeof meta.title === "string" ? meta.title : current.text.replace(/^\d{2}:\d{2}(?: \(\d+\))?(?: · )?/, "").replace(/^[-*+]\s+/, "").trim();
       const date = meta && typeof meta.date === "string" && validDate(meta.date) ? meta.date : file.path.match(/(?:^|\/)(\d{4}-\d{2}-\d{2})\.md$/)?.[1];
       const inlineId = !current.level ? /\^(rd-[A-Za-z0-9-]+)[ \t]*$/.exec(current.row.text)?.[1] : void 0;
       entries.push({
         path: file.path,
-        id: meta && typeof meta.id === "string" ? meta.id : terminal ? terminal[2] ?? terminal[1] : inlineId,
+        id: id ?? inlineId,
+        blockId: terminal?.[1] ?? inlineId,
+        reasoning,
+        reasoningIssue,
+        reasoningUpdatedAt: typeof meta?.reasoningUpdatedAt === "string" ? meta.reasoningUpdatedAt : void 0,
+        reasoningRevisions: readReasoningRevisions(meta?.reasoningRevisions),
+        reasoningOrigin: typeof meta?.reasoningOrigin === "string" ? meta.reasoningOrigin : void 0,
+        planSource: typeof meta?.planSource === "string" ? meta.planSource : void 0,
         date,
         time,
         title,
@@ -6637,10 +6778,10 @@ function parseProgressEntries(file, section = "Research") {
         heading: current.level ? current.text : "",
         line: current.row.line,
         start: current.row.start,
-        end,
+        end: end2,
         group: current.group || void 0,
         links: links(current.group + "\n" + raw),
-        explicitAssociations: !!meta,
+        explicitAssociations: !!meta && meta.associationMode !== "legacy",
         projectPath: structuredAssociation(meta?.project, projectLink ?? (!meta?.problem ? groupLink : void 0)),
         problemPath: structuredAssociation(meta?.problem, groupLink)
       });
@@ -6648,7 +6789,7 @@ function parseProgressEntries(file, section = "Research") {
     };
     for (const row of rows) {
       if (row.start < range.start || row.start >= range.end) continue;
-      const match = heading(row), level = match?.[1].length, text = match ? headingText(match) : "";
+      const match = markdownHeading(row), level = match?.[1].length, text = match ? markdownHeadingText(match) : "";
       if (level === 3) {
         finish(row.start);
         if (/^\[\[[^\]\r\n]+\]\]$/.test(text) || text === "Research notes") {
@@ -6686,11 +6827,11 @@ function appendProgressRecord(raw, draft, section = "Research", references = [])
   const samePath = (left, right) => left === right || !!left && !!right && resolveAssociationPath(left, context) === right;
   const existing = parseProgressEntries({ path: "", content: raw }, name).find((entry2) => entry2.id === draft.id);
   if (existing) {
-    if (existing.body !== body || existing.title !== title || existing.date !== draft.date || existing.time !== draft.time || !samePath(existing.projectPath, draft.project?.path) || !samePath(existing.problemPath, draft.problem?.path)) throw new Error("\u8FD9\u6761\u8BB0\u5F55\u5DF2\u4FDD\u5B58\uFF0C\u5185\u5BB9\u5DF2\u53D8\u5316\uFF1B\u8BF7\u6253\u5F00\u539F\u6587\u4FEE\u6539\u3002");
+    if (existing.body !== body || existing.title !== title || existing.date !== draft.date || existing.time !== draft.time || !samePath(existing.projectPath, draft.project?.path) || !samePath(existing.problemPath, draft.problem?.path) || JSON.stringify(normalizeReasoning(existing.reasoning)) !== JSON.stringify(normalizeReasoning(draft.reasoning))) throw new Error("\u8FD9\u6761\u8BB0\u5F55\u5DF2\u4FDD\u5B58\uFF0C\u5185\u5BB9\u5DF2\u53D8\u5316\uFF1B\u8BF7\u6253\u5F00\u539F\u6587\u4FEE\u6539\u3002");
     return { content: raw, entry: existing };
   }
   const eol = raw.includes("\r\n") ? "\r\n" : "\n";
-  let rows = lines(raw), range = sectionRange(rows, raw.length, name);
+  let rows = scanMarkdownLines(raw), range = sectionRange(rows, raw.length, name);
   const insert = (source2, offset2, addition) => {
     const before = source2.slice(0, offset2), after = source2.slice(offset2);
     const separator = before.endsWith(eol + eol) ? "" : before.endsWith(eol) ? eol : eol + eol;
@@ -6698,44 +6839,44 @@ function appendProgressRecord(raw, draft, section = "Research", references = [])
   };
   if (!range) {
     const boundary = rows.findIndex((row) => {
-      const match = heading(row);
-      return row.plain && (/^> ?\[![\w-]+\][+-]? Investment/.test(row.text) || !!match && (match[1].length === 3 && headingText(match) === "Reference" || match[1].length === 2 && headingText(match) === "Blockers"));
+      const match = markdownHeading(row);
+      return row.plain && (/^> ?\[![\w-]+\][+-]? Investment/.test(row.text) || !!match && (match[1].length === 3 && markdownHeadingText(match) === "Reference" || match[1].length === 2 && markdownHeadingText(match) === "Blockers"));
     });
     let offset2 = boundary < 0 ? raw.length : rows[boundary].start;
     const previous = boundary < 0 ? void 0 : rows.slice(0, boundary).filter((row) => row.text.trim()).at(-1);
     if (previous?.plain && previous.text.trim() === "---") offset2 = previous.start;
     if (rows.filter((row) => row.end <= offset2).at(-1)?.openAfter) throw new Error("\u65E5\u8BB0\u4EE3\u7801\u5757\u6216\u6CE8\u91CA\u672A\u95ED\u5408\uFF0C\u672A\u8FFD\u52A0\u8BB0\u5F55\u3002");
     raw = insert(raw, offset2, "## " + name);
-    rows = lines(raw);
+    rows = scanMarkdownLines(raw);
     range = sectionRange(rows, raw.length, name);
   }
   const groupReference = draft.problem ?? draft.project;
   const groupName = groupReference ? wiki(groupReference) : "Research notes";
-  const groups = rows.filter((row) => row.start >= range.start && row.start < range.end && heading(row)?.[1].length === 3);
+  const groups = rows.filter((row) => row.start >= range.start && row.start < range.end && markdownHeading(row)?.[1].length === 3);
   const target = groups.find((row) => {
-    const text = headingText(heading(row));
+    const text = markdownHeadingText(markdownHeading(row));
     return groupReference ? /^\[\[[^\]\r\n]+\]\]$/.test(text) && resolveAssociationPath(text, context) === groupReference.path : text === groupName;
   });
   const offset = target ? groups.find((row) => row.start > target.start)?.start ?? range.end : range.end;
   if (rows.filter((row) => row.end <= offset).at(-1)?.openAfter) throw new Error("\u65E5\u8BB0\u4EE3\u7801\u5757\u6216\u6CE8\u91CA\u672A\u95ED\u5408\uFF0C\u672A\u8FFD\u52A0\u8BB0\u5F55\u3002");
   const base = draft.time + (title ? " \xB7 " + title : "");
   const headings = new Set(rows.flatMap((row) => {
-    const match = heading(row);
-    return match ? [headingText(match)] : [];
+    const match = markdownHeading(row);
+    return match ? [markdownHeadingText(match)] : [];
   }));
   let entryHeading = base, suffix = 1;
   while (headings.has(entryHeading)) entryHeading = base + " (" + ++suffix + ")";
-  const meta = JSON.stringify({ id: draft.id, date: draft.date, time: draft.time, title, project: draft.project?.path ?? "", problem: draft.problem?.path ?? "" }).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
-  const entry = ["#### " + entryHeading, "", "<!-- workbench-progress " + meta + " -->", ...draft.project ? ["\u9879\u76EE\uFF1A" + wiki(draft.project), ""] : [], body, "", "^wb-progress-" + draft.id].join("\n");
+  const meta = JSON.stringify({ id: draft.id, date: draft.date, time: draft.time, title, project: draft.project?.path ?? "", problem: draft.problem?.path ?? "", ...hasReasoning(draft.reasoning) ? { reasoningOrigin: draft.reasoningOrigin ?? "capture", ...draft.planSource ? { planSource: draft.planSource } : {} } : {} }).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
+  const entry = ["#### " + entryHeading, "", "<!-- workbench-progress " + meta + " -->", ...draft.project ? ["\u9879\u76EE\uFF1A" + wiki(draft.project), ""] : [], body, ...hasReasoning(draft.reasoning) ? ["", renderReasoning(draft.reasoning, draft.id)] : [], "", "^wb-progress-" + draft.id].join("\n");
   const content = insert(raw, offset, (target ? "" : "### " + groupName + "\n\n") + entry);
   const parsed = parseProgressEntries({ path: "", content }, name).find((entry2) => entry2.id === draft.id);
   if (!parsed) throw new Error("\u65E0\u6CD5\u5B9A\u4F4D\u65B0\u8BB0\u5F55\uFF0C\u672A\u4FDD\u5B58\u3002");
   return { content, entry: parsed };
 }
 function insertOptionalProgressSection(body, label) {
-  const existing = lines(body, false).find((row) => {
-    const match = heading(row);
-    return match?.[1].length === 4 && headingText(match) === label;
+  const existing = scanMarkdownLines(body, false).find((row) => {
+    const match = markdownHeading(row);
+    return match?.[1].length === 4 && markdownHeadingText(match) === label;
   });
   if (existing) return { body, cursor: existing.end };
   const prefix = body.trim() ? body + (body.endsWith("\n\n") ? "" : body.endsWith("\n") ? "\n" : "\n\n") : "";
@@ -6743,17 +6884,71 @@ function insertOptionalProgressSection(body, label) {
   return { body: result, cursor: result.length };
 }
 function cleanOptionalProgressSections(body) {
-  const rows = lines(body, false);
+  const rows = scanMarkdownLines(body, false);
   return clean(rows.filter((row, index) => {
-    const match = heading(row);
-    if (!match || match[1].length !== 4 || !["Questions", "Next Steps"].includes(headingText(match))) return true;
+    const match = markdownHeading(row);
+    if (!match || match[1].length !== 4 || !["Questions", "Next Steps"].includes(markdownHeadingText(match))) return true;
     for (const next of rows.slice(index + 1)) {
-      const boundary = heading(next);
+      const boundary = markdownHeading(next);
       if (boundary && boundary[1].length <= 4) break;
       if (next.text.trim()) return true;
     }
     return false;
   }).map((row) => row.raw).join(""));
+}
+function findProgressEntry(entries, source2, strict = false) {
+  let matches = source2.id ? entries.filter((entry) => entry.id === source2.id) : entries.filter((entry) => entry.heading === (source2.heading ?? ""));
+  if (!source2.id) {
+    const group = matches.filter((entry) => (entry.group ?? "") === (source2.group ?? ""));
+    if (group.length) matches = group;
+    const unchanged = typeof source2.body === "string" ? matches.filter((entry) => entry.body === source2.body) : [];
+    if (unchanged.length) matches = unchanged;
+    else if (strict) return void 0;
+  }
+  if (matches.length > 1) throw new Error("\u5B58\u5728\u91CD\u540D\u8BB0\u5F55\uFF0C\u65E0\u6CD5\u786E\u5B9A\u539F\u6587\u4F4D\u7F6E\uFF1B\u8BF7\u5148\u5728\u539F\u6587\u533A\u5206\u3002");
+  return matches[0];
+}
+function annotateProgressEntry(file, expected, value, options, section = "Research") {
+  const entry = findProgressEntry(parseProgressEntries(file, section), expected, true);
+  if (!entry) throw new Error("\u8BB0\u5F55\u5DF2\u53D8\u5316\u6216\u5220\u9664\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u540E\u91CD\u8BD5\u3002");
+  const state = (entry2) => JSON.stringify([entry2.body, entry2.heading, entry2.group, entry2.date, entry2.time, entry2.title, entry2.projectPath, entry2.problemPath, normalizeReasoning(entry2.reasoning)]);
+  if (state(entry) !== state(expected)) throw new Error("\u8BB0\u5F55\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u540E\u91CD\u8BD5\uFF1B\u8F93\u5165\u5DF2\u4FDD\u7559\u3002");
+  if (entry.reasoningIssue) throw new Error(entry.reasoningIssue + "\uFF0C\u8BF7\u5148\u68C0\u67E5\u539F\u6587\u3002");
+  const reasoning = normalizeReasoning(value), oldReasoning = normalizeReasoning(entry.reasoning);
+  if (entry.id && entry.blockId && JSON.stringify(reasoning) === JSON.stringify(oldReasoning)) return { content: file.content, entry };
+  const id = entry.id ?? options.id;
+  if (!id || !/^[A-Za-z0-9-]{6,80}$/.test(id)) throw new Error("\u8BB0\u5F55\u6807\u8BC6\u65E0\u6548\u3002");
+  const eol = file.content.includes("\r\n") ? "\r\n" : "\n";
+  let chunk = file.content.slice(entry.start, entry.end);
+  const owned = readReasoning(chunk, id);
+  if (owned) chunk = chunk.slice(0, owned.start) + chunk.slice(owned.end);
+  let rows = scanMarkdownLines(chunk, false);
+  const marker = metadata(rows, true);
+  const revisions = readReasoningRevisions(marker?.value.reasoningRevisions);
+  if (hasReasoning(oldReasoning) && JSON.stringify(oldReasoning) !== JSON.stringify(reasoning)) revisions.push({ at: options.at, reasoning: oldReasoning });
+  const meta = { ...marker?.value ?? {}, id, date: entry.date, reasoningUpdatedAt: options.at, reasoningOrigin: "supplement", ...revisions.length ? { reasoningRevisions: revisions } : {} };
+  if (!entry.explicitAssociations) meta.associationMode = "legacy";
+  const serialized = "<!-- workbench-progress " + JSON.stringify(meta).replace(/</g, "\\u003c").replace(/>/g, "\\u003e") + " -->";
+  if (marker) {
+    const row = rows[marker.index], indent = /^ */.exec(row.text)[0];
+    chunk = chunk.slice(0, row.start) + indent + serialized + row.raw.slice(row.text.length) + chunk.slice(row.end);
+  } else {
+    const first = rows[0], prefix = chunk.slice(0, first.end);
+    chunk = prefix + (prefix.endsWith("\n") ? "" : eol) + (entry.heading ? "" : "  ") + serialized + eol + chunk.slice(first.end);
+  }
+  const data = renderReasoning(reasoning, id).replace(/\r?\n/g, eol);
+  rows = scanMarkdownLines(chunk, false);
+  const terminal = entry.blockId ? rows.find((row) => row.plain && row.text.trim() === "^" + entry.blockId) : void 0;
+  const offset = terminal?.start ?? chunk.length;
+  if (data) {
+    const before = chunk.slice(0, offset);
+    chunk = before + (before.endsWith(eol + eol) ? "" : eol + eol) + data + eol + eol + chunk.slice(offset);
+  }
+  if (!entry.blockId) chunk += (chunk.endsWith(eol + eol) ? "" : eol + eol) + "^wb-progress-" + id + eol + eol;
+  const content = file.content.slice(0, entry.start) + chunk + file.content.slice(entry.end);
+  const updated = findProgressEntry(parseProgressEntries({ path: file.path, content }, section), { id });
+  if (!updated || updated.body !== expected.body) throw new Error("\u65E0\u6CD5\u5B89\u5168\u4FDD\u7559\u539F\u8BB0\u5F55\u6B63\u6587\uFF0C\u672A\u4FDD\u5B58\u3002");
+  return { content, entry: updated };
 }
 
 // src/model/progress-index.ts
@@ -6773,13 +6968,13 @@ function projectProgressRecords(files, projectPath, problemPaths, options) {
         const destination = types.get(path) === "project" ? projectPaths : problems;
         if (!destination.includes(path)) destination.push(path);
       }
-      if (!projectPaths.includes(projectPath) && !problems.some((path) => scope.has(path))) continue;
+      if (!options.allRecords && !projectPaths.includes(projectPath) && !problems.some((path) => scope.has(path))) continue;
       const dateField = parseNote(file).frontmatter.date;
       const date = entry.date ?? (typeof dateField === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateField) ? dateField : void 0);
       if (!date) continue;
       const first = entry.body.split("\n").map((line) => line.trim()).find((line) => line && !/^(?:```|~~~)/.test(line)) ?? "\u7814\u7A76\u8FDB\u5C55";
       const title = entry.title || first.replace(/^#{1,6}\s+/, "").slice(0, 100);
-      result.push({ path: file.path, title, date, time: entry.time, entryId: entry.id, heading: entry.heading, recordGroup: entry.group, line: entry.line, body: entry.body, projectPaths, problemPaths: problems, source: { path: file.path, kind: "record" } });
+      result.push({ path: file.path, title, date, time: entry.time, entryId: entry.id, blockId: entry.blockId, reasoning: entry.reasoning, reasoningUpdatedAt: entry.reasoningUpdatedAt, reasoningRevisions: entry.reasoningRevisions, reasoningOrigin: entry.reasoningOrigin, reasoningIssue: entry.reasoningIssue, planSource: entry.planSource, heading: entry.heading, recordGroup: entry.group, line: entry.line, body: entry.body, projectPaths, problemPaths: problems, source: { path: file.path, kind: "record" } });
     }
   }
   return result.sort((a, b) => (b.date + (b.time ?? "")).localeCompare(a.date + (a.time ?? "")) || b.path.localeCompare(a.path) || (b.line ?? 0) - (a.line ?? 0));
@@ -6790,8 +6985,8 @@ var previews = /* @__PURE__ */ new WeakMap();
 function previewFor(note) {
   const cached = previews.get(note);
   if (cached?.content === note.content && cached.body === note.body && cached.summary === note.frontmatter.summary) return cached;
-  const lines2 = sourceLines(note);
-  const preview = { content: note.content, body: note.body, summary: note.frontmatter.summary, overview: deriveOverview(note, lines2), steps: parseSteps(lines2) };
+  const lines = sourceLines(note);
+  const preview = { content: note.content, body: note.body, summary: note.frontmatter.summary, overview: deriveOverview(note, lines), steps: parseSteps(lines) };
   previews.set(note, preview);
   return preview;
 }
@@ -6804,7 +6999,7 @@ function problemOverview(note) {
 function sourceLines(note) {
   const body = note.body ?? note.content;
   const offset = note.content.slice(0, note.content.length - body.length).split("\n").length - 1;
-  const lines2 = [];
+  const lines = [];
   let fence = "";
   for (const [index, text] of body.split(/\r?\n/).entries()) {
     const marker = text.match(/^[ \t]*(\x60{3,}|~{3,})(.*)$/);
@@ -6816,17 +7011,17 @@ function sourceLines(note) {
       fence = marker[1];
       continue;
     }
-    const heading2 = text.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
-    lines2.push({ text, line: offset + index, heading: heading2 ? { level: heading2[1].length, text: heading2[2].replace(/[ \t]+#+[ \t]*$/, "").trim() } : void 0 });
+    const heading = text.match(/^ {0,3}(#{1,6})[ \t]+(.+)$/);
+    lines.push({ text, line: offset + index, heading: heading ? { level: heading[1].length, text: heading[2].replace(/[ \t]+#+[ \t]*$/, "").trim() } : void 0 });
   }
-  return lines2;
+  return lines;
 }
-function parseSteps(lines2) {
-  const start = lines2.findIndex(({ heading: heading2 }) => heading2?.level === 2 && /^(?:Next Steps?|下一步)$/i.test(heading2.text));
-  if (start < 0) return { items: [] };
+function parseSteps(lines) {
+  const start2 = lines.findIndex(({ heading }) => heading?.level === 2 && /^(?:Next Steps?|下一步)$/i.test(heading.text));
+  if (start2 < 0) return { items: [] };
   const items = [];
   let continuation = false;
-  for (const source2 of lines2.slice(start + 1)) {
+  for (const source2 of lines.slice(start2 + 1)) {
     if (source2.heading && source2.heading.level <= 2) break;
     const item = source2.text.match(/^([ \t]*)(?:[-+*]|\d+[.)])[ \t]+(?:\[([ xX])\][ \t]+)?(.+)$/);
     if (item) {
@@ -6836,16 +7031,16 @@ function parseSteps(lines2) {
       items[items.length - 1].text += " " + source2.text.trim();
     } else if (!source2.text.trim() || source2.heading) continuation = false;
   }
-  return { items, heading: lines2[start].heading.text, line: lines2[start].line };
+  return { items, heading: lines[start2].heading.text, line: lines[start2].line };
 }
-function deriveOverview(note, lines2) {
+function deriveOverview(note, lines) {
   if (typeof note.frontmatter.summary === "string" && note.frontmatter.summary.trim()) return note.frontmatter.summary.trim();
-  const start = lines2.findIndex(({ heading: heading2 }) => heading2?.level === 2 && /^(?:Overview|概述|问题概述)$/i.test(heading2.text));
-  const candidates = start >= 0 ? lines2.slice(start + 1) : lines2;
+  const start2 = lines.findIndex(({ heading }) => heading?.level === 2 && /^(?:Overview|概述|问题概述)$/i.test(heading.text));
+  const candidates = start2 >= 0 ? lines.slice(start2 + 1) : lines;
   const paragraph = [];
-  for (const { text, heading: heading2 } of candidates) {
-    if (heading2) {
-      if (heading2.level <= 2 && !(start < 0 && heading2.level === 1 && !paragraph.length)) break;
+  for (const { text, heading } of candidates) {
+    if (heading) {
+      if (heading.level <= 2 && !(start2 < 0 && heading.level === 1 && !paragraph.length)) break;
       continue;
     }
     if (!text.trim()) {
@@ -6881,11 +7076,11 @@ function isArchived(note) {
 function goalText(note) {
   const body = note.body ?? "";
   const section = body.match(/^##\s+(?:Goal|Research Question|研究目标)\s*\n([\s\S]*?)(?=^##\s|$)/m)?.[1] ?? body;
-  const lines2 = section.split("\n").map((x) => x.trim()).filter(Boolean);
-  return lines2.find((x) => !x.startsWith("#") && !x.startsWith("---") && !x.startsWith("-"));
+  const lines = section.split("\n").map((x) => x.trim()).filter(Boolean);
+  return lines.find((x) => !x.startsWith("#") && !x.startsWith("---") && !x.startsWith("-"));
 }
 function projectSummary(note) {
-  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), currentGate: asString(note.frontmatter.current_gate), nextMilestone: asString(note.frontmatter.next_milestone), goal: goalText(note), archived: isArchived(note), searchText: `${note.content}
+  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), currentGate: asString(note.frontmatter.current_gate), nextMilestone: asString(note.frontmatter.next_milestone), goal: goalText(note), researchQuestion: asString(note.frontmatter.research_question), paperClaim: asString(note.frontmatter.paper_claim), archived: isArchived(note), searchText: `${note.content}
 ${asString(note.frontmatter.source) ?? ""}`, source: source(note.path, "project") };
 }
 function buildProjectIndex(files, options = {}) {
@@ -6895,7 +7090,7 @@ function buildProjectIndex(files, options = {}) {
 }
 function problemSummary(note, focus) {
   const steps = readNextSteps(note);
-  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), stage: asString(note.frontmatter.stage), researchRole: asString(note.frontmatter.research_role), tags: asLinks(note.frontmatter.tags), project: asString(note.frontmatter.project), focus: focus.has(note.path), archived: isArchived(note), lastUpdated: asString(note.frontmatter.dateModified) ?? asString(note.frontmatter.updated) ?? asString(note.frontmatter.date), nextSteps: steps.items.map((item) => item.text), nextStepItems: steps.items, nextStepHeading: steps.heading === void 0 ? void 0 : { text: steps.heading, line: steps.line }, summary: problemOverview(note), searchText: note.content, source: source(note.path, "problem") };
+  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), stage: asString(note.frontmatter.stage), researchRole: asString(note.frontmatter.research_role), tags: asLinks(note.frontmatter.tags), project: asString(note.frontmatter.project), focus: focus.has(note.path), archived: isArchived(note), lastUpdated: asString(note.frontmatter.dateModified) ?? asString(note.frontmatter.updated) ?? asString(note.frontmatter.date), nextSteps: steps.items.map((item) => item.text), nextStepItems: steps.items, nextStepHeading: steps.heading === void 0 ? void 0 : { text: steps.heading, line: steps.line }, summary: problemOverview(note), validationPlan: readValidationPlan(note.content), searchText: note.content, source: source(note.path, "problem") };
 }
 function buildProjectSnapshot(files, projectPath, options = { includeArchived: true }) {
   const dataScope = resolveDataScope(options);
@@ -7028,6 +7223,7 @@ function renderProjectSidebar(container, projects, state, actions, pendingCount 
     ["workspace", "layout-dashboard", "\u9879\u76EE\u5DE5\u4F5C\u53F0"],
     ["goals", "flag", "\u9636\u6BB5\u76EE\u6807"],
     ["records", "clock-3", "\u8FDB\u5C55\u8BB0\u5F55"],
+    ["history", "git-branch", "\u7814\u7A76\u5386\u7A0B"],
     ["inbox", "inbox", "\u6536\u4EF6\u7BB1"]
   ];
   for (const [panel, icon, label] of entries) {
@@ -7142,8 +7338,8 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const body = card.createDiv({ cls: "rw-problem-main" });
   const identity = body.createDiv({ cls: "rw-problem-identity" });
   if (problem.focus) identity.createSpan({ cls: "rw-problem-focus-label", text: "\u2605 \u672C\u9636\u6BB5\u5173\u6CE8" });
-  const heading2 = identity.createEl("strong");
-  const title = heading2.createEl("button", { cls: "rw-problem-title", text: problem.title, type: "button", attr: { id } });
+  const heading = identity.createEl("strong");
+  const title = heading.createEl("button", { cls: "rw-problem-title", text: problem.title, type: "button", attr: { id } });
   title.onclick = () => actions.openProblem(problem);
   const status = identity.createDiv({ cls: "rw-property-group" });
   status.createEl("small", { cls: "rw-muted", text: "\u95EE\u9898\u72B6\u6001" });
@@ -7206,6 +7402,8 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const focus = material.createEl("button", { cls: "rw-link-button rw-focus-toggle" + (problem.focus ? " is-active" : ""), text: problem.focus ? "\u2605 \u53D6\u6D88\u7126\u70B9" : "\u2606 \u8BBE\u4E3A\u7126\u70B9", type: "button", attr: { "aria-label": problem.focus ? "\u53D6\u6D88\u7126\u70B9" : "\u8BBE\u4E3A\u7126\u70B9", "aria-pressed": String(problem.focus), title: `\u6BCF\u4E2A\u9879\u76EE\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A\u7126\u70B9\u95EE\u9898` } });
   focus.dataset.action = "toggle-focus";
   focus.onclick = () => actions.toggleFocus(problem);
+  const plan = material.createEl("button", { cls: "rw-link-button", text: "\u9A8C\u8BC1\u8BA1\u5212", type: "button" });
+  plan.onclick = () => actions.editValidationPlan?.(problem.path);
   const record = material.createEl("button", { cls: "rw-link-button", text: "\u8BB0\u5F55\u8FDB\u5C55", type: "button" });
   record.dataset.action = "record-progress";
   record.onclick = () => actions.recordProgress({ problemPath: problem.path });
@@ -7246,12 +7444,12 @@ function renderProblemTable(container, snapshot, state, actions) {
 // src/ui/components/focus-panel.ts
 function renderFocusPanel(container, snapshot, actions) {
   const card = container.createDiv({ cls: "rw-focus-card" });
-  const heading2 = card.createDiv({ cls: "rw-card-heading" });
-  const headingIcon = heading2.createSpan({ cls: "rw-card-icon" });
+  const heading = card.createDiv({ cls: "rw-card-heading" });
+  const headingIcon = heading.createSpan({ cls: "rw-card-icon" });
   renderIcon(headingIcon, "flag");
-  heading2.createEl("strong", { text: "\u672C\u9636\u6BB5\u7126\u70B9" });
+  heading.createEl("strong", { text: "\u672C\u9636\u6BB5\u7126\u70B9" });
   const focused = snapshot.problems.filter((problem) => problem.focus);
-  heading2.createSpan({ cls: "rw-focus-count rw-muted", text: `${focused.length} / ${MAX_PROJECT_FOCUS}`, attr: { "aria-label": `\u5DF2\u9009 ${focused.length} \u4E2A\u7126\u70B9\uFF0C\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A` } });
+  heading.createSpan({ cls: "rw-focus-count rw-muted", text: `${focused.length} / ${MAX_PROJECT_FOCUS}`, attr: { "aria-label": `\u5DF2\u9009 ${focused.length} \u4E2A\u7126\u70B9\uFF0C\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A` } });
   if (!focused.length) {
     card.createEl("h3", { cls: "rw-focus-empty-title", text: "\u5C1A\u672A\u8BBE\u7F6E\u7126\u70B9" });
     card.createEl("p", { text: `\u70B9\u51FB\u95EE\u9898\u5361\u7247\u4E0A\u7684\u201C\u8BBE\u4E3A\u7126\u70B9\u201D\uFF0C\u6BCF\u4E2A\u9879\u76EE\u6700\u591A\u9009\u62E9 ${MAX_PROJECT_FOCUS} \u4E2A\u3002` });
@@ -7308,10 +7506,10 @@ function renderTimeline(container, events, actions) {
 function renderPendingInbox(container, inputs, actions) {
   inputs = inputs.filter((input) => !input.archived);
   const card = container.createDiv({ cls: "rw-inbox-card" });
-  const heading2 = card.createDiv({ cls: "rw-card-heading" });
-  const icon = heading2.createSpan({ cls: "rw-card-icon" });
+  const heading = card.createDiv({ cls: "rw-card-heading" });
+  const icon = heading.createSpan({ cls: "rw-card-icon" });
   renderIcon(icon, "inbox");
-  heading2.createEl("strong", { text: "\u8D44\u6599\u6536\u4EF6\u7BB1" });
+  heading.createEl("strong", { text: "\u8D44\u6599\u6536\u4EF6\u7BB1" });
   card.createEl("small", { text: `${inputs.length} \u6761\u5F53\u524D\u9879\u76EE\u5F85\u5904\u7406\u8D44\u6599` });
   for (const input of inputs.slice(0, 3)) {
     const row = card.createDiv({ cls: "rw-inbox-item-wrap" });
@@ -7345,9 +7543,9 @@ var KIND_LABELS = { paper: "\u8BBA\u6587", idea: "\u60F3\u6CD5", note: "\u7B14\u
 var STATE_LABELS = { pending: "\u5F85\u5904\u7406", processed: "\u5DF2\u5904\u7406" };
 function renderInboxPanel(container, context, actions) {
   const panel = container.createDiv({ cls: "rw-panel rw-inbox-panel" });
-  const heading2 = panel.createDiv({ cls: "rw-section-head" });
-  heading2.createEl("h2", { text: "\u8D44\u6599\u6536\u4EF6\u7BB1" });
-  const capture = heading2.createDiv({ cls: "rw-section-actions" });
+  const heading = panel.createDiv({ cls: "rw-section-head" });
+  heading.createEl("h2", { text: "\u8D44\u6599\u6536\u4EF6\u7BB1" });
+  const capture = heading.createDiv({ cls: "rw-section-actions" });
   capture.createEl("button", { cls: "rw-button rw-primary", text: "\uFF0B \u65B0\u589E\u8D44\u6599" }).onclick = () => actions.recordIdea();
   capture.createEl("button", { cls: "rw-button", text: "\u5F15\u7528\u5DF2\u6709\u7B14\u8BB0" }).onclick = () => actions.addExistingNote();
   panel.createEl("p", { cls: "rw-muted", text: "\u5F85\u5904\u7406\uFF1A\u521D\u6B65\u89C9\u5F97\u6709\u4EF7\u503C\uFF0C\u5C1A\u672A\u5B8C\u5168\u786E\u8BA4\u3002\u5DF2\u5904\u7406\uFF1A\u5DF2\u786E\u8BA4\u4EF7\u503C\u5E76\u6574\u7406\uFF0C\u53EF\u4F5C\u4E3A source \u6EAF\u6E90\u3002" });
@@ -7446,6 +7644,400 @@ function renderProjectNotePanel(container, snapshot, open) {
   return panel;
 }
 
+// src/model/research-history.ts
+var cache2 = /* @__PURE__ */ new WeakMap();
+function fingerprint(value) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+function researchRecordKey(record) {
+  return record.path + "#" + (record.blockId ?? (record.entryId ? "id:" + record.entryId : "legacy:" + fingerprint(JSON.stringify([record.recordGroup, record.heading, record.body])) + ":" + record.line));
+}
+function parentMatches(parent, record) {
+  const target = normalizeLink(parent.path), path = record.path.replace(/\.md$/, "");
+  return !!target && record.blockId === parent.blockId && (target.includes("/") ? target === path : target === path.split("/").at(-1));
+}
+function buildResearchHistory(input) {
+  const previous = cache2.get(input);
+  if (previous) return previous;
+  const records = [...Array.isArray(input) ? input : input.records].sort((a, b) => ((a.date ?? "") + (a.time ?? "")).localeCompare((b.date ?? "") + (b.time ?? "")) || a.path.localeCompare(b.path) || (a.line ?? 0) - (b.line ?? 0));
+  const counts = /* @__PURE__ */ new Map();
+  records.forEach((record) => counts.set(researchRecordKey(record), (counts.get(researchRecordKey(record)) ?? 0) + 1));
+  const issues = [];
+  const nodes = records.map((record, index) => {
+    const key = researchRecordKey(record), duplicate = counts.get(key) > 1;
+    const missing = [["claim", "\u5F85\u68C0\u9A8C\u5224\u65AD"], ["why", "\u4E3A\u4EC0\u4E48\u505A"], ["method", "\u600E\u6837\u9A8C\u8BC1"], ["interpretation", "\u5982\u4F55\u7406\u89E3"], ["next", "\u4E0B\u4E00\u6B65"]].filter(([field]) => !record.reasoning?.[field]).map(([, label]) => label);
+    const actual = duplicate ? key + "@" + index : key;
+    if (duplicate) issues.push({ key: actual, message: "\u8BB0\u5F55\u6807\u8BC6\u91CD\u590D\uFF0C\u8BF7\u68C0\u67E5\u539F\u6587\u3002" });
+    if (record.reasoningIssue) issues.push({ key: actual, message: record.reasoningIssue });
+    const consistent = !!record.entryId && !!record.blockId && (record.blockId.startsWith("wb-progress-") ? record.blockId === "wb-progress-" + record.entryId : record.blockId === record.entryId);
+    if (record.entryId && record.blockId && !consistent) issues.push({ key: actual, message: "\u8BB0\u5F55\u6807\u8BC6\u4E0E\u539F\u6587\u533A\u5757\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u68C0\u67E5\u539F\u6587\u3002" });
+    return { key: actual, record, lane: 0, missing, eligibleParent: consistent && !duplicate };
+  });
+  const lookup = /* @__PURE__ */ new Map();
+  for (const node of nodes) for (const source2 of [node.record.path.replace(/\.md$/, ""), node.record.path.split("/").at(-1).replace(/\.md$/, "")]) {
+    const key = source2 + "#" + node.record.blockId, list = lookup.get(key) ?? [];
+    if (!list.includes(node)) list.push(node);
+    lookup.set(key, list);
+  }
+  const edges = [];
+  const relationships = /* @__PURE__ */ new Set();
+  for (const node of nodes) for (const parent of node.record.reasoning?.parents ?? []) {
+    const matches = lookup.get(normalizeLink(parent.path) + "#" + parent.blockId) ?? [];
+    if (matches.length !== 1 || !matches[0].eligibleParent) {
+      issues.push({ key: node.key, message: matches.length > 1 ? "\u627F\u63A5\u8BB0\u5F55\u6807\u8BC6\u4E0D\u660E\u786E\u3002" : "\u627F\u63A5\u8BB0\u5F55\u672A\u627E\u5230\u6216\u5DF2\u79BB\u5F00\u914D\u7F6E\u8303\u56F4\u3002" });
+      continue;
+    }
+    const relationship = JSON.stringify([matches[0].key, node.key]);
+    if (relationships.has(relationship)) continue;
+    relationships.add(relationship);
+    edges.push({ from: matches[0].key, to: node.key, reason: node.record.reasoning?.linkReason || "\u627F\u63A5\u7406\u7531\u5F85\u8865" });
+  }
+  const children = /* @__PURE__ */ new Map();
+  for (const edge of edges) {
+    const list = children.get(edge.from) ?? [];
+    if (!list.includes(edge.to)) list.push(edge.to);
+    children.set(edge.from, list);
+  }
+  const indegree = new Map(nodes.map((node) => [node.key, 0]));
+  const firstParent = /* @__PURE__ */ new Map();
+  for (const edge of edges) {
+    indegree.set(edge.to, indegree.get(edge.to) + 1);
+    if (!firstParent.has(edge.to)) firstParent.set(edge.to, edge.from);
+  }
+  const ready = nodes.filter((node) => !indegree.get(node.key)).map((node) => node.key);
+  let visited = 0;
+  for (let index = 0; index < ready.length; index++) {
+    visited++;
+    for (const child of children.get(ready[index]) ?? []) {
+      indegree.set(child, indegree.get(child) - 1);
+      if (!indegree.get(child)) ready.push(child);
+    }
+  }
+  if (visited !== nodes.length) issues.push({ key: "", message: "\u627F\u63A5\u5173\u7CFB\u5B58\u5728\u5FAA\u73AF\uFF0C\u8BF7\u68C0\u67E5\u76F8\u5173\u8BB0\u5F55\u3002" });
+  const placed = /* @__PURE__ */ new Map();
+  for (const node of nodes) {
+    const parent = firstParent.get(node.key);
+    if (parent && placed.has(parent)) node.lane = (placed.get(parent).lane + (children.get(parent)?.indexOf(node.key) ?? 0)) % 3;
+    placed.set(node.key, node);
+  }
+  const model = { nodes, edges, issues };
+  cache2.set(input, model);
+  return model;
+}
+function researchHistoryPage(model, page, size = 40) {
+  const totalPages = Math.max(1, Math.ceil(model.nodes.length / size)), current = Math.max(0, Math.min(totalPages - 1, Math.floor(page)));
+  const end2 = model.nodes.length - current * size, start2 = Math.max(0, end2 - size);
+  return { nodes: model.nodes.slice(start2, end2), start: start2, end: end2, page: current, totalPages };
+}
+function validateResearchParents(source2, parents, records) {
+  const model = buildResearchHistory(records), sourceKey = source2 ? researchRecordKey(source2) : void 0;
+  const selected = [];
+  for (const parent of parents) {
+    const candidates = model.nodes.filter((node) => parentMatches(parent, node.record));
+    if (candidates.length !== 1 || !candidates[0].eligibleParent) throw new Error("\u627F\u63A5\u8BB0\u5F55\u5DF2\u53D8\u5316\u6216\u7F3A\u5C11\u7A33\u5B9A\u6807\u8BC6\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+    if (candidates[0].key === sourceKey) throw new Error("\u8BB0\u5F55\u4E0D\u80FD\u627F\u63A5\u81EA\u8EAB\u3002");
+    selected.push(candidates[0].key);
+  }
+  if (!sourceKey) return;
+  const reachable = /* @__PURE__ */ new Set(), pending = [sourceKey];
+  const children = /* @__PURE__ */ new Map();
+  for (const edge of model.edges) if (edge.to !== sourceKey) {
+    const list = children.get(edge.from) ?? [];
+    list.push(edge.to);
+    children.set(edge.from, list);
+  }
+  for (let index = 0; index < pending.length; index++) for (const child of children.get(pending[index]) ?? []) if (!reachable.has(child)) {
+    reachable.add(child);
+    pending.push(child);
+  }
+  if (selected.some((key) => reachable.has(key))) throw new Error("\u8FD9\u4E2A\u627F\u63A5\u5173\u7CFB\u4F1A\u5F62\u6210\u5FAA\u73AF\uFF0C\u8BF7\u9009\u62E9\u66F4\u65E9\u7684\u4F9D\u636E\u3002");
+}
+
+// src/ui/components/research-graph.ts
+function renderResearchGraph(container, model, nodes, selected, zoom, mode, select) {
+  const viewport = container.createDiv({ cls: "rw-history-viewport" });
+  const canvas = viewport.createDiv({ cls: "rw-history-canvas" });
+  canvas.dataset.mode = mode;
+  canvas.style.setProperty("--rw-history-zoom", String(zoom));
+  const svg = canvas.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("rw-history-edges");
+  svg.setAttribute("aria-hidden", "true");
+  canvas.append(svg);
+  const defs = canvas.ownerDocument.createElementNS(svg.namespaceURI, "defs");
+  const marker = canvas.ownerDocument.createElementNS(svg.namespaceURI, "marker");
+  const markerId = "rw-arrow-" + Math.random().toString(36).slice(2);
+  marker.setAttribute("id", markerId);
+  marker.setAttribute("viewBox", "0 0 10 10");
+  marker.setAttribute("refX", "9");
+  marker.setAttribute("refY", "5");
+  marker.setAttribute("markerWidth", "7");
+  marker.setAttribute("markerHeight", "7");
+  marker.setAttribute("orient", "auto-start-reverse");
+  const arrow = canvas.ownerDocument.createElementNS(svg.namespaceURI, "path");
+  arrow.setAttribute("d", "M 0 0 L 10 5 L 0 10 z");
+  marker.append(arrow);
+  defs.append(marker);
+  svg.append(defs);
+  const buttons = /* @__PURE__ */ new Map();
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index], record = node.record;
+    const button = canvas.createEl("button", { cls: "rw-history-node", type: "button" });
+    button.dataset.recordKey = node.key;
+    button.dataset.legacy = String(!node.eligibleParent);
+    button.style.gridRow = String(index + 1);
+    button.style.gridColumn = mode === "list" ? "1" : String(node.lane + 1);
+    button.setAttribute("aria-pressed", String(node.key === selected));
+    button.createEl("small", { cls: "rw-muted", text: [record.date ?? "\u65E5\u671F\u5F85\u786E\u8BA4", record.time].filter(Boolean).join(" \xB7 ") });
+    button.createEl("strong", { text: record.title });
+    button.createSpan({ cls: "rw-history-decision", text: RESEARCH_DECISIONS[record.reasoning?.decision ?? "uncertain"] });
+    if (node.missing.length) button.createEl("small", { cls: "rw-history-missing", text: "\u5F85\u8865\uFF1A" + node.missing.join("\u3001") });
+    button.onclick = () => select(node.key);
+    buttons.set(node.key, button);
+  }
+  let frame, disposed = false;
+  const paths = /* @__PURE__ */ new Map();
+  const visibleEdges = model.edges.filter((edge) => buttons.has(edge.from) && buttons.has(edge.to));
+  for (const edge of visibleEdges) {
+    const path = canvas.ownerDocument.createElementNS(svg.namespaceURI, "path");
+    path.dataset.historyEdge = "";
+    path.dataset.from = edge.from;
+    path.dataset.to = edge.to;
+    path.setAttribute("marker-end", "url(#" + markerId + ")");
+    svg.append(path);
+    paths.set(edge.from + "\u2192" + edge.to, path);
+  }
+  let current = selected;
+  const labels = [];
+  const draw = () => {
+    frame = void 0;
+    if (disposed) return;
+    labels.splice(0).forEach((label) => label.remove());
+    const base = canvas.getBoundingClientRect();
+    svg.setAttribute("width", String(canvas.scrollWidth));
+    svg.setAttribute("height", String(canvas.scrollHeight));
+    for (const edge of visibleEdges) {
+      const path = paths.get(edge.from + "\u2192" + edge.to);
+      if (!path) continue;
+      const a = buttons.get(edge.from).getBoundingClientRect(), b = buttons.get(edge.to).getBoundingClientRect();
+      const x1 = a.left - base.left + a.width / 2, y1 = a.bottom - base.top + 3, x2 = b.left - base.left + b.width / 2, y2 = b.top - base.top - 4;
+      const gutter = Math.max(a.right, b.right) - base.left + 14;
+      path.setAttribute("d", Math.abs(x1 - x2) < 1 && Math.abs(y2 - y1) > a.height ? `M ${x1} ${y1} H ${gutter} V ${y2 - 12} H ${x2} V ${y2}` : `M ${x1} ${y1} C ${x1} ${y1 + 15}, ${x2} ${y2 - 15}, ${x2} ${y2}`);
+      path.classList.toggle("is-selected", edge.to === current || edge.from === current);
+      if (edge.to === current && mode === "graph") {
+        const label = canvas.ownerDocument.createElementNS(svg.namespaceURI, "text");
+        label.setAttribute("x", String(x2 + 5));
+        label.setAttribute("y", String(y2 - 9));
+        label.textContent = edge.reason.length > 24 ? edge.reason.slice(0, 24) + "\u2026" : edge.reason;
+        svg.append(label);
+        labels.push(label);
+      }
+    }
+  };
+  const schedule = () => {
+    if (!disposed && frame === void 0) {
+      const request = canvas.ownerDocument.defaultView?.requestAnimationFrame;
+      if (request) frame = request.call(canvas.ownerDocument.defaultView, draw);
+      else draw();
+    }
+  };
+  const observer = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(schedule);
+  observer?.observe(canvas);
+  buttons.forEach((button) => observer?.observe(button));
+  schedule();
+  const reveal = (key) => {
+    const button = buttons.get(key);
+    if (!button) return;
+    const top = button.offsetTop, left = button.offsetLeft;
+    if (top < viewport.scrollTop || top + button.offsetHeight > viewport.scrollTop + viewport.clientHeight) viewport.scrollTop = Math.max(0, top - (viewport.clientHeight - button.offsetHeight) / 2);
+    if (left < viewport.scrollLeft || left + button.offsetWidth > viewport.scrollLeft + viewport.clientWidth) viewport.scrollLeft = Math.max(0, left - (viewport.clientWidth - button.offsetWidth) / 2);
+  };
+  return {
+    select: (key) => {
+      current = key;
+      buttons.forEach((button, id) => button.setAttribute("aria-pressed", String(id === key)));
+      reveal(key);
+      schedule();
+    },
+    dispose: () => {
+      disposed = true;
+      observer?.disconnect();
+      if (frame !== void 0) canvas.ownerDocument.defaultView?.cancelAnimationFrame(frame);
+    }
+  };
+}
+
+// src/ui/panels/research-history-panel.ts
+function renderResearchHistoryPanel(container, snapshot, state, actions) {
+  const panel = container.createDiv({ cls: "rw-panel rw-history-panel" });
+  let graph;
+  const update = (patch) => {
+    Object.assign(state, patch);
+    actions.setHistoryState?.({ ...state });
+  };
+  const model = buildResearchHistory(snapshot), byKey = new Map(model.nodes.map((node) => [node.key, node]));
+  const field = (parent, label, value) => {
+    const section = parent.createEl("section", { cls: "rw-history-field" });
+    section.createEl("h4", { text: label });
+    section.createEl("p", { cls: value ? "" : "rw-muted", text: value || "\u5F85\u8865\u5145" });
+  };
+  const draw = () => {
+    const active = panel.ownerDocument.activeElement;
+    const focused = active && panel.contains(active) ? active.dataset.historyControl : void 0;
+    const restoreFocus = () => {
+      if (!focused) return;
+      const control = panel.querySelector('[data-history-control="' + focused + '"]');
+      if (control && !control.disabled) control.focus({ preventScroll: true });
+      else panel.querySelector("[data-record-key][aria-pressed=true]")?.focus({ preventScroll: true });
+    };
+    graph?.dispose();
+    panel.empty();
+    const head = panel.createDiv({ cls: "rw-section-head" });
+    head.createEl("h2", { text: "\u7814\u7A76\u5386\u7A0B" });
+    head.createEl("button", { cls: "rw-button rw-primary", text: "\uFF0B \u8BB0\u5F55\u8FDB\u5C55" }).onclick = () => actions.recordProgress?.();
+    const anchor = panel.createDiv({ cls: "rw-history-anchor" });
+    field(anchor, "\u5F53\u524D\u6838\u5FC3\u7814\u7A76\u95EE\u9898", snapshot.project.researchQuestion);
+    field(anchor, "\u6682\u5B9A\u8BBA\u6587\u8D21\u732E", snapshot.project.paperClaim);
+    if (snapshot.project.goal) field(anchor, "\u9879\u76EE\u76EE\u6807", snapshot.project.goal);
+    anchor.createEl("button", { cls: "rw-link-button", text: "\u7F16\u8F91\u7814\u7A76\u65B9\u5411" }).onclick = () => actions.editResearchAnchor?.();
+    panel.createEl("p", { cls: "rw-panel-lead", text: "\u6BCF\u4E2A\u8282\u70B9\u662F\u4E00\u8F6E\u7814\u7A76\u8BB0\u5F55\uFF1B\u7BAD\u5934\u53EA\u8868\u793A\u660E\u786E\u8BB0\u5F55\u7684\u627F\u63A5\u5173\u7CFB\u3002\u6309\u65E5\u671F\u6392\u5217\u4E0D\u4EE3\u8868\u56E0\u679C\u3002" });
+    const tools = panel.createDiv({ cls: "rw-history-tools" });
+    const filterLabel = tools.createEl("label", { text: "\u95EE\u9898 " });
+    const filter = filterLabel.createEl("select");
+    filter.setAttribute("aria-label", "\u6309\u95EE\u9898\u67E5\u770B\u5386\u7A0B");
+    filter.dataset.historyControl = "problem-filter";
+    filter.createEl("option", { value: "", text: "\u5168\u90E8\u95EE\u9898" });
+    snapshot.problems.forEach((problem) => filter.createEl("option", { value: problem.path, text: problem.title }));
+    filter.value = state.problemPath ?? "";
+    filter.onchange = () => {
+      update({ problemPath: filter.value, page: 0, selectedKey: void 0 });
+      draw();
+    };
+    if (state.problemPath) tools.createEl("button", { cls: "rw-button", text: "\u7F16\u8F91\u9A8C\u8BC1\u8BA1\u5212" }).onclick = () => actions.editValidationPlan?.(state.problemPath);
+    for (const [mode, label] of [["graph", "\u56FE\u8C31"], ["list", "\u5217\u8868"]]) {
+      const button = tools.createEl("button", { cls: "rw-button", text: label });
+      button.dataset.historyControl = "mode-" + mode;
+      button.setAttribute("aria-pressed", String((state.mode ?? "graph") === mode));
+      button.onclick = () => {
+        update({ mode });
+        draw();
+      };
+    }
+    for (const [text, change] of [["\u7F29\u5C0F", -0.1], ["\u653E\u5927", 0.1]]) {
+      const button = tools.createEl("button", { cls: "rw-button", text });
+      button.dataset.historyControl = change < 0 ? "zoom-out" : "zoom-in";
+      button.onclick = () => {
+        update({ zoom: Math.round(Math.max(0.8, Math.min(1.5, (state.zoom ?? 1) + change)) * 10) / 10 });
+        draw();
+      };
+    }
+    tools.createSpan({ cls: "rw-muted", text: Math.round((state.zoom ?? 1) * 100) + "%" });
+    const filtered = state.problemPath ? { ...model, nodes: model.nodes.filter((node) => node.record.problemPaths?.includes(state.problemPath)) } : model;
+    const page = researchHistoryPage(filtered, state.page ?? 0);
+    update({ page: page.page });
+    const paging = panel.createDiv({ cls: "rw-history-tools" });
+    paging.createSpan({ cls: "rw-muted", text: `${filtered.nodes.length} \u8F6E \xB7 \u7B2C ${page.page + 1} / ${page.totalPages} \u9875 \xB7 \u6BCF\u9875\u6700\u591A 40 \u8F6E` });
+    for (const [text, value, disabled] of [["\u8F83\u65B0\u8BB0\u5F55", page.page - 1, page.page === 0], ["\u8F83\u65E9\u8BB0\u5F55", page.page + 1, page.page === page.totalPages - 1]]) {
+      const button = paging.createEl("button", { cls: "rw-button", text });
+      button.dataset.historyControl = text === "\u8F83\u65B0\u8BB0\u5F55" ? "newer-page" : "older-page";
+      button.disabled = disabled;
+      button.onclick = () => {
+        update({ page: value, selectedKey: void 0 });
+        draw();
+      };
+    }
+    if (!page.nodes.length) {
+      panel.createEl("p", { cls: "rw-muted", text: "\u5C1A\u65E0\u5173\u8054\u8BB0\u5F55\u3002\u8BB0\u5F55\u8FDB\u5C55\u540E\u53EF\u5728\u8FD9\u91CC\u4E32\u8054\u7814\u7A76\u5224\u65AD\u4E0E\u8BC1\u636E\u3002" });
+      restoreFocus();
+      return;
+    }
+    const selected = page.nodes.find((node) => node.key === state.selectedKey) ?? page.nodes.at(-1);
+    update({ selectedKey: selected.key });
+    if (model.issues.length) {
+      const issues = panel.createEl("details", { cls: "rw-history-issues" });
+      issues.createEl("summary", { text: `${model.issues.length} \u9879\u539F\u6587\u5173\u7CFB\u9700\u8981\u68C0\u67E5` });
+      model.issues.forEach((issue) => issues.createEl("p", { text: issue.message }));
+    }
+    const layout = panel.createDiv({ cls: "rw-history-layout" });
+    const graphArea = layout.createDiv({ cls: "rw-history-graph-area" });
+    const detail = layout.createDiv({ cls: "rw-history-details" });
+    detail.setAttribute("aria-live", "polite");
+    const navigateParent = (node) => {
+      const index = model.nodes.findIndex((candidate) => candidate.key === node.key);
+      update({ problemPath: "", selectedKey: node.key, page: Math.floor((model.nodes.length - 1 - index) / 40) });
+      draw();
+    };
+    const show = (node) => {
+      update({ selectedKey: node.key });
+      graph?.select(node.key);
+      detail.empty();
+      const record = node.record;
+      detail.createEl("h3", { text: record.title });
+      detail.createEl("small", { cls: "rw-muted", text: [record.date, record.time, RESEARCH_DECISIONS[record.reasoning?.decision ?? "uncertain"]].filter(Boolean).join(" \xB7 ") });
+      if (record.reasoningUpdatedAt) detail.createEl("p", { cls: "rw-muted", text: "\u4E8B\u540E\u8865\u5145\u4E8E " + record.reasoningUpdatedAt });
+      else if (record.reasoningOrigin === "capture") detail.createEl("p", { cls: "rw-muted", text: "\u8BB0\u5F55\u65F6\u4FDD\u5B58\u7684\u7814\u7A76\u80CC\u666F" + (record.planSource ? " \xB7 \u9A8C\u8BC1\u8BA1\u5212\u5FEB\u7167\uFF1A" + record.planSource : "") });
+      field(detail, "\u5F85\u68C0\u9A8C\u5224\u65AD", record.reasoning?.claim);
+      field(detail, "\u4E3A\u4EC0\u4E48\u505A", record.reasoning?.why);
+      field(detail, "\u600E\u6837\u9A8C\u8BC1", record.reasoning?.method);
+      field(detail, "\u89C2\u5BDF\u4E0E\u7ED3\u679C", record.body);
+      field(detail, "\u5982\u4F55\u7406\u89E3", record.reasoning?.interpretation);
+      field(detail, "\u4E0B\u4E00\u6B65\u4E0E\u7406\u7531", record.reasoning?.next);
+      field(detail, "\u5224\u65AD\u6807\u51C6", record.reasoning?.criteria);
+      if (record.reasoning?.parents?.length) {
+        const parents = detail.createEl("section", { cls: "rw-history-field" });
+        parents.createEl("h4", { text: "\u627F\u63A5\u4F9D\u636E" });
+        for (const parent of record.reasoning.parents) {
+          const edge = model.edges.find((edge2) => edge2.to === node.key && byKey.get(edge2.from)?.record.blockId === parent.blockId && (parent.path.includes("/") ? byKey.get(edge2.from)?.record.path.replace(/\.md$/, "") === parent.path.replace(/\.md$/, "") : byKey.get(edge2.from)?.record.path.split("/").at(-1)?.replace(/\.md$/, "") === parent.path.replace(/\.md$/, "")));
+          const target = edge && byKey.get(edge.from);
+          const button = parents.createEl("button", { cls: "rw-link-button", text: parent.title ?? target?.record.title ?? parent.path });
+          button.onclick = () => {
+            if (target) navigateParent(target);
+          };
+          button.disabled = !target;
+        }
+        field(parents, "\u627F\u63A5\u7406\u7531", record.reasoning.linkReason);
+      }
+      if (record.reasoningRevisions?.length) {
+        const revisions = detail.createEl("details");
+        revisions.createEl("summary", { text: "\u63A8\u7406\u8865\u5145\u5386\u53F2 \xB7 " + record.reasoningRevisions.length });
+        for (const revision of record.reasoningRevisions) {
+          const item = revisions.createEl("article", { cls: "rw-history-revision" });
+          item.createEl("strong", { text: revision.at });
+          for (const [key, label] of REASONING_FIELDS) if (revision.reasoning[key]) field(item, label, revision.reasoning[key]);
+          if (revision.reasoning.decision) field(item, "\u63A8\u8FDB\u51B3\u5B9A", RESEARCH_DECISIONS[revision.reasoning.decision]);
+        }
+      }
+      const controls = detail.createDiv({ cls: "rw-history-tools" });
+      controls.createEl("button", { cls: "rw-button", text: "\u539F\u6587 / \u4FEE\u6539" }).onclick = () => actions.openRecord?.(record);
+      controls.createEl("button", { cls: "rw-button", text: "\u8865\u5145\u63A8\u7406" }).onclick = () => actions.supplementRecord?.(record);
+      const next = controls.createEl("button", { cls: "rw-button rw-primary", text: "\u4ECE\u8FD9\u91CC\u7EE7\u7EED" });
+      next.disabled = !node.eligibleParent;
+      next.onclick = () => actions.continueRecord?.(record);
+      if (!node.eligibleParent) detail.createEl("p", { cls: "rw-muted", text: "\u8BF7\u5148\u8865\u5145\u63A8\u7406\uFF0C\u4E3A\u65E7\u8BB0\u5F55\u5EFA\u7ACB\u7A33\u5B9A\u6807\u8BC6\u3002" });
+      for (const path of record.problemPaths ?? []) {
+        const problem = snapshot.problems.find((problem2) => problem2.path === path);
+        const row = detail.createDiv({ cls: "rw-history-tools" });
+        row.createEl("button", { cls: "rw-link-button", text: problem?.title ?? path }).onclick = () => actions.openTask?.(path);
+        row.createEl("button", { cls: "rw-link-button", text: "\u9A8C\u8BC1\u8BA1\u5212" }).onclick = () => actions.editValidationPlan?.(path);
+      }
+    };
+    graph = renderResearchGraph(graphArea, model, page.nodes, selected.key, state.zoom ?? 1, state.mode ?? "graph", (key) => {
+      const node = byKey.get(key);
+      if (node) show(node);
+    });
+    show(selected);
+    restoreFocus();
+  };
+  draw();
+  return () => {
+    graph?.dispose();
+  };
+}
+
 // src/ui/components/workbench-shell.ts
 function renderWorkbench(container, context, actions) {
   const active = container.ownerDocument.activeElement;
@@ -7468,6 +8060,7 @@ function renderWorkbench(container, context, actions) {
   return result;
 }
 function renderWorkbenchContents(container, context, actions) {
+  var _a;
   container.empty();
   const root = container.createDiv({ cls: `research-workbench rw-shell rw-density-${context.state.density}` });
   root.dataset.panel = context.state.panel;
@@ -7496,6 +8089,12 @@ function renderWorkbenchContents(container, context, actions) {
   }
   if (context.state.panel === "goals") {
     renderGoalsPanel(main, snapshot, actions.editGoals, (field, anchor) => actions.editProperty(snapshot.project.path, "project", field, anchor));
+    return root;
+  }
+  if (context.state.panel === "history") {
+    (_a = context.state).history ?? (_a.history = {});
+    const dispose = renderResearchHistoryPanel(main, snapshot, context.state.history, actions);
+    context.registerPanelCleanup?.(dispose);
     return root;
   }
   if (context.state.panel === "records") {
@@ -9178,7 +9777,16 @@ function restoreWorkbenchLocation(value, fallback) {
   for (const key of ["projectPath", "query"]) if (typeof saved[key] === "string") next.state[key] = saved[key];
   for (const key of ["fullText", "includeArchived"]) if (typeof saved[key] === "boolean") next.state[key] = saved[key];
   for (const key of ["expandedNextSteps", "status", "stage", "researchRole", "sources"]) if (Array.isArray(saved[key])) next.state[key] = saved[key].filter((item) => typeof item === "string");
-  if (["workspace", "goals", "records", "inbox", "project-note"].includes(String(saved.panel))) next.state.panel = saved.panel;
+  if (["workspace", "goals", "records", "inbox", "project-note", "history"].includes(String(saved.panel))) next.state.panel = saved.panel;
+  if (saved.history && typeof saved.history === "object") {
+    const value2 = saved.history;
+    const history = {};
+    for (const key of ["selectedKey", "problemPath"]) if (typeof value2[key] === "string") history[key] = value2[key];
+    if (typeof value2.page === "number" && Number.isFinite(value2.page)) history.page = Math.max(0, Math.floor(value2.page));
+    if (typeof value2.zoom === "number" && Number.isFinite(value2.zoom)) history.zoom = Math.max(0.8, Math.min(1.5, value2.zoom));
+    if (value2.mode === "graph" || value2.mode === "list") history.mode = value2.mode;
+    next.state.history = history;
+  }
   if (saved.problemFilter === "all" || saved.problemFilter === "focus") next.state.problemFilter = saved.problemFilter;
   if (["comfortable", "standard", "compact"].includes(String(saved.density))) next.state.density = saved.density;
   if (["pending", "processed", "all"].includes(String(saved.inboxView))) next.state.inboxView = saved.inboxView;
@@ -9197,820 +9805,249 @@ function setProjectProblemFocus(app, projectPath, problemPath, focused, expected
   });
 }
 
-// src/ui/workbench-view.ts
-var VIEW_TYPE_RESEARCH_WORKBENCH = "research-workbench";
-var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
-  constructor(leaf, dataScope = {}, columnStorage = {}) {
-    super(leaf);
-    this.columnStorage = columnStorage;
-    __publicField(this, "dataScope");
-    __publicField(this, "captureDirectories");
-    __publicField(this, "inputFallback");
-    __publicField(this, "columnPreferences");
-    __publicField(this, "templatePaths");
-    __publicField(this, "progressHeading", "Research");
-    __publicField(this, "progressTemplatePath", "");
-    __publicField(this, "columnController");
-    __publicField(this, "columnRoot");
-    __publicField(this, "snapshot", null);
-    __publicField(this, "cachedFiles", null);
-    __publicField(this, "cachedProjects", []);
-    __publicField(this, "cachedEvents", []);
-    __publicField(this, "inbox", []);
-    __publicField(this, "fileCache", new ScopedFileCache());
-    __publicField(this, "dirtyPaths", /* @__PURE__ */ new Set());
-    __publicField(this, "refreshTask", null);
-    __publicField(this, "refreshPending", false);
-    __publicField(this, "refreshScheduler", null);
-    __publicField(this, "queryRenderTimer");
-    __publicField(this, "closePropertyEditor");
-    __publicField(this, "disposed", false);
-    __publicField(this, "opened", false);
-    __publicField(this, "lifecycleVersion", 0);
-    __publicField(this, "renderPending", false);
-    __publicField(this, "eventDisposers", []);
-    __publicField(this, "workbenchLeaf");
-    __publicField(this, "navigation", true);
-    __publicField(this, "pageHistory", new WorkbenchNavigation());
-    __publicField(this, "projectPath", "");
-    __publicField(this, "state", { ...DEFAULT_WORKBENCH_STATE, projectPath: this.projectPath });
-    this.workbenchLeaf = leaf;
-    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories);
-    this.inputFallback = dataScope.inputDirectories ?? [];
-    this.dataScope = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
-    this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences);
-    this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
-    this.progressHeading = columnStorage.progressHeading ?? "Research";
-    this.progressTemplatePath = columnStorage.progressTemplatePath ?? "";
-  }
-  getViewType() {
-    return VIEW_TYPE_RESEARCH_WORKBENCH;
-  }
-  getDisplayText() {
-    return "Project Workbench";
-  }
-  getIcon() {
-    return "layout-dashboard";
-  }
-  getState() {
-    return { ...this.location().state, scrollTop: this.contentEl.scrollTop };
-  }
-  async setState(value, result) {
-    const current = this.location();
-    const next = restoreWorkbenchLocation(value, current);
-    if (JSON.stringify(current) === JSON.stringify(next)) {
-      result.history = false;
-      await super.setState(value, result);
-      return;
-    }
-    result.history = this.pageHistory.visit(current, next);
-    const rebuild = next.state.projectPath !== this.projectPath || next.state.includeArchived !== this.state.includeArchived;
-    this.closePropertyEditor?.();
-    if (this.queryRenderTimer !== void 0) clearTimeout(this.queryRenderTimer);
-    this.queryRenderTimer = void 0;
-    this.state = next.state;
-    this.projectPath = next.state.projectPath;
-    if (rebuild) this.rebuildCachedSnapshot();
-    this.renderCurrent();
-    this.contentEl.scrollTop = next.scrollTop;
-    await super.setState(value, result);
-  }
-  location() {
-    return { state: JSON.parse(JSON.stringify(this.state)), scrollTop: this.contentEl.scrollTop };
-  }
-  navigate(patch) {
-    this.navigateTo({ state: { ...this.state, ...patch }, scrollTop: 0 });
-  }
-  navigateTo(location) {
-    if (!location) return;
-    const state = { ...location.state, scrollTop: location.scrollTop };
-    const task = typeof this.workbenchLeaf.setViewState === "function" ? this.workbenchLeaf.setViewState({ type: VIEW_TYPE_RESEARCH_WORKBENCH, state }) : this.setState(state, { history: false });
-    void task.catch((error) => new import_obsidian10.Notice("\u65E0\u6CD5\u5207\u6362\u5DE5\u4F5C\u53F0\u9875\u9762\uFF1A" + String(error)));
-  }
-  async onOpen() {
-    if (this.opened) return;
-    this.opened = true;
-    this.disposed = false;
-    this.lifecycleVersion++;
-    this.refreshScheduler = createRefreshScheduler(() => {
-      if (this.dirtyPaths.size && this.isViewVisible()) void this.refresh();
-    });
-    const changed = (path) => {
-      if (this.disposed) return;
-      if (this.isTemplatePath(path)) return;
-      const directories = allDataDirectories(this.dataScope);
-      if (isPathInDirectories(path, directories) || directories.some((directory) => directory.startsWith(`${path}/`))) {
-        this.dirtyPaths.add(path);
-        this.refreshScheduler?.request();
-      }
-    };
-    this.watch(this.app.vault.on("modify", (file) => {
-      if (file.path.endsWith(".md")) changed(file.path);
-    }), this.app.vault);
-    this.watch(this.app.vault.on("create", (file) => changed(file.path)), this.app.vault);
-    this.watch(this.app.vault.on("delete", (file) => changed(file.path)), this.app.vault);
-    this.watch(this.app.vault.on("rename", (file, oldPath) => {
-      changed(oldPath);
-      changed(file.path);
-    }), this.app.vault);
-    const catchUp = () => {
-      if (this.disposed || this.refreshTask || !this.dirtyPaths.size && !this.renderPending || !this.isViewVisible()) return;
-      void this.refresh();
-    };
-    if (typeof this.app.workspace?.on === "function") {
-      this.watch(this.app.workspace.on("active-leaf-change", (leaf) => {
-        if (leaf === this.workbenchLeaf) catchUp();
-      }), this.app.workspace);
-      this.watch(this.app.workspace.on("layout-change", catchUp), this.app.workspace);
-    }
-    const doc = this.contentEl?.ownerDocument;
-    if (doc) {
-      doc.addEventListener("visibilitychange", catchUp);
-      this.eventDisposers.push(() => doc.removeEventListener("visibilitychange", catchUp));
-    }
-    await this.refresh();
-  }
-  watch(ref, source2) {
-    this.eventDisposers.push(() => source2.offref?.(ref));
-  }
-  isViewVisible() {
-    const element = this.containerEl ?? this.contentEl;
-    if (element?.ownerDocument?.hidden) return false;
-    return typeof element?.isShown === "function" ? element.isShown() : true;
-  }
-  async onClose() {
-    this.onunload();
-  }
-  onunload() {
-    this.disposed = true;
-    this.lifecycleVersion++;
-    this.refreshTask = null;
-    this.refreshPending = false;
-    this.opened = false;
-    this.eventDisposers.splice(0).forEach((dispose) => dispose());
-    this.columnController?.dispose();
-    this.columnController = void 0;
-    this.columnRoot = void 0;
-    this.refreshScheduler?.dispose();
-    this.closePropertyEditor?.();
-    if (this.queryRenderTimer !== void 0) clearTimeout(this.queryRenderTimer);
-    this.queryRenderTimer = void 0;
-  }
-  setDataScope(dataScope) {
-    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories);
-    this.inputFallback = dataScope.inputDirectories ?? [];
-    const next = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
-    const signature = (scope) => JSON.stringify(Object.entries(scope).map(([key, roots]) => [key, [...roots].sort()]));
-    const changed = signature(next) !== signature(this.dataScope);
-    this.dataScope = next;
-    if (changed) void this.refresh();
-  }
-  setColumnPreferences(value) {
-    this.columnPreferences = normalizeColumnPreferences(value);
-    this.columnController?.update(this.columnPreferences);
-  }
-  setTemplatePaths(value) {
-    const next = normalizeTemplatePaths(value);
-    const signature = (paths) => JSON.stringify([...new Set(Object.values(paths).filter((path) => path && isPathInDirectories(path, allDataDirectories(this.dataScope))))].sort());
-    const changed = signature(next) !== signature(this.templatePaths);
-    this.templatePaths = next;
-    if (changed && this.opened && !this.disposed) void this.refresh();
-  }
-  setProgressHeading(value) {
-    if (value === this.progressHeading) return;
-    this.progressHeading = value;
-    this.rebuildCachedSnapshot();
-    this.renderCurrent();
-  }
-  setProgressTemplatePath(path) {
-    if (path === this.progressTemplatePath) return;
-    const changed = [path, this.progressTemplatePath].some((value) => value && isPathInDirectories(value, allDataDirectories(this.dataScope)));
-    this.progressTemplatePath = path;
-    if (changed && this.opened && !this.disposed) void this.refresh();
-  }
-  getProgressContext() {
-    const focused = this.snapshot?.problems.filter((problem) => problem.focus) ?? [];
-    return { projectPath: this.projectPath || void 0, problemPath: focused.length === 1 ? focused[0].path : void 0 };
-  }
-  async refreshProgressRecord(path) {
-    await this.refreshAffected(path);
-  }
-  isTemplatePath(path) {
-    return path === this.progressTemplatePath || Object.values(this.templatePaths).some((templatePath) => templatePath === path);
-  }
-  requireDirectory(key) {
-    const directory = this.dataScope[key][0];
-    const labels = { projectDirectories: "\u9879\u76EE", problemDirectories: "\u95EE\u9898", taskDirectories: "\u4EFB\u52A1", inputDirectories: "\u5F85\u8BA8\u8BBA\u8F93\u5165", recordDirectories: "\u8FDB\u5C55\u8BB0\u5F55" };
-    if (!directory) throw new Error(`\u8BF7\u5148\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E${labels[key]}\u76EE\u5F55\u3002`);
-    return directory;
-  }
-  async files(generation = this.lifecycleVersion) {
-    const directories = allDataDirectories(this.dataScope);
-    const files = this.app.vault.getMarkdownFiles().filter((file) => !this.isTemplatePath(file.path) && isPathInDirectories(file.path, directories));
-    const forced = new Set(this.dirtyPaths);
-    this.dirtyPaths.clear();
-    return this.fileCache.load(files, (file) => this.app.vault.read(file), forced, () => !this.disposed && generation === this.lifecycleVersion);
-  }
-  async refresh() {
-    if (this.disposed) return;
-    if (this.refreshTask) {
-      this.refreshPending = true;
-      return this.refreshTask;
-    }
-    const generation = this.lifecycleVersion;
-    const task = this.loadAndRender(generation);
-    this.refreshTask = task;
-    try {
-      await task;
-    } catch (error) {
-      if (!this.disposed && generation === this.lifecycleVersion) new import_obsidian10.Notice(String(error));
-    } finally {
-      if (this.refreshTask === task) {
-        this.refreshTask = null;
-        if (!this.disposed && generation === this.lifecycleVersion && (this.dirtyPaths.size || this.refreshPending)) this.refreshScheduler?.request();
-      }
-    }
-  }
-  async loadAndRender(generation) {
-    do {
-      this.refreshPending = false;
-      const files = await this.files(generation);
-      if (this.disposed || generation !== this.lifecycleVersion) return;
-      this.cachedFiles = files;
-      if (!this.isViewVisible()) {
-        this.renderPending = true;
-        return;
-      }
-      const ready = await primeParsedNotes(files, () => !this.disposed && generation === this.lifecycleVersion && this.isViewVisible());
-      if (!ready) {
-        if (!this.disposed && generation === this.lifecycleVersion) this.renderPending = true;
-        return;
-      }
-      this.rebuildCachedSnapshot();
-      this.render();
-    } while (!this.disposed && generation === this.lifecycleVersion && this.refreshPending);
-  }
-  async refreshAffected(...paths) {
-    paths.forEach((path) => this.dirtyPaths.add(path));
-    await this.refresh();
-  }
-  rebuildCachedSnapshot() {
-    if (!this.cachedFiles) return;
-    this.inbox = buildInboxIndex(this.cachedFiles, { inputDirectories: this.dataScope.inputDirectories, includeArchived: false });
-    this.cachedProjects = buildProjectIndex(this.cachedFiles, { includeArchived: this.state.includeArchived, projectDirectories: this.dataScope.projectDirectories });
-    if (!this.cachedProjects.length) {
-      this.snapshot = null;
-      this.cachedEvents = [];
-      this.projectPath = "";
-      this.state.projectPath = "";
-      this.state.expandedNextSteps = [];
-      return;
-    }
-    if (!this.cachedProjects.some((project) => project.path === this.projectPath)) {
-      this.projectPath = this.cachedProjects[0].path;
-      this.state.expandedNextSteps = [];
-    }
-    this.state.projectPath = this.projectPath;
-    this.snapshot = buildProjectSnapshot(this.cachedFiles, this.projectPath, { includeArchived: this.state.includeArchived, ...this.dataScope, progressHeading: this.progressHeading });
-    this.state.expandedNextSteps = this.state.expandedNextSteps.filter((path) => this.snapshot.problems.some((problem) => problem.path === path));
-    this.cachedEvents = buildTimelineEvents(this.cachedFiles, this.snapshot, { recordDirectories: this.dataScope.recordDirectories });
-  }
-  captureContext(context) {
-    if (context?.problemPath) return { ...context, projectPath: context.projectPath ?? (this.snapshot?.problems.some((problem) => problem.path === context.problemPath) ? this.projectPath : void 0) };
-    if (context) return context;
-    if (this.state.panel === "inbox") {
-      const association = this.state.inboxAssociation;
-      return association?.kind === "project" ? { projectPath: association.path } : association ? this.captureContext({ problemPath: association.path }) : {};
-    }
-    return this.projectPath ? { projectPath: this.projectPath } : {};
-  }
-  candidates() {
-    const files = this.cachedFiles ?? [];
-    return {
-      projects: buildProjectIndex(files, { includeArchived: true, projectDirectories: this.dataScope.projectDirectories }),
-      problems: parseNotes(files.filter((file) => isPathInDirectories(file.path, this.dataScope.problemDirectories))).filter((note) => note.frontmatter.type === "problem").map((note) => ({ path: note.path, title: titleFor(note), archived: note.frontmatter.archived === true || note.frontmatter.status === "archived" })),
-      notes: this.app.vault.getMarkdownFiles().map((file) => ({ path: file.path, title: file.basename }))
-    };
-  }
-  actions() {
-    return {
-      goHome: () => this.navigate({ panel: "workspace", query: "", inboxAssociation: null }),
-      goBack: () => this.navigateTo(this.pageHistory.back()),
-      goForward: () => this.navigateTo(this.pageHistory.forward()),
-      selectProject: (path) => this.navigate({ projectPath: path, panel: "workspace", query: "", inboxAssociation: null, expandedNextSteps: path === this.projectPath ? this.state.expandedNextSteps : [] }),
-      setNextStepsExpanded: (path, expanded) => {
-        this.state.expandedNextSteps = expanded ? [.../* @__PURE__ */ new Set([...this.state.expandedNextSteps, path])] : this.state.expandedNextSteps.filter((value) => value !== path);
-      },
-      openNextSteps: (problem) => {
-        void this.openNextSteps(problem.path).catch((error) => new import_obsidian10.Notice(String(error)));
-      },
-      selectPanel: (panel) => {
-        if (panel === "inbox") {
-          void this.openGlobalInbox();
-          return;
-        }
-        this.navigate({ panel });
-      },
-      setProblemFilter: (filter) => {
-        this.state.problemFilter = filter;
-        this.renderCurrent();
-      },
-      setQuery: (query) => {
-        this.state.query = query;
-        if (this.queryRenderTimer !== void 0) clearTimeout(this.queryRenderTimer);
-        this.queryRenderTimer = setTimeout(() => {
-          this.queryRenderTimer = void 0;
-          this.renderCurrent();
-        }, 40);
-      },
-      setFilters: (filters) => {
-        const includeArchived = (filters.__includeArchived ?? []).includes("true");
-        this.state.status = filters.status ?? [];
-        this.state.stage = filters.stage ?? [];
-        this.state.researchRole = filters.researchRole ?? [];
-        this.state.sources = filters.sources ?? [];
-        this.state.fullText = (filters.__fullText ?? []).includes("true");
-        if (this.state.includeArchived !== includeArchived) {
-          this.state.includeArchived = includeArchived;
-          this.rebuildCachedSnapshot();
-        }
-        this.renderCurrent();
-      },
-      toggleFullText: (value) => {
-        this.state.fullText = value;
-        this.renderCurrent();
-      },
-      openProjectNote: () => this.navigate({ panel: "project-note" }),
-      openProblem: (problem) => void this.openFile(problem.path),
-      createProject: () => void this.openProjectWizard(),
-      createProblem: () => void this.createProblem(),
-      createTask: () => void this.createTask(),
-      projectContextMenu: (path, event) => this.showProjectContextMenu(path, event),
-      openTask: (path) => void this.openFile(path),
-      editTask: (path) => void this.editTask(path),
-      associateProblem: () => void this.associateProblem(),
-      recordProgress: (context) => {
-        if (!this.columnStorage.recordResearch) {
-          new import_obsidian10.Notice("\u8BB0\u5F55\u8FDB\u5C55\u529F\u80FD\u5C1A\u672A\u521D\u59CB\u5316\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6\u3002");
-          return;
-        }
-        void this.columnStorage.recordResearch(this.captureContext(context)).catch((error) => new import_obsidian10.Notice(String(error)));
-      },
-      recordIdea: (context) => void this.openCapture("new", this.captureContext(context)),
-      addExistingNote: (context) => void this.openCapture("reference", this.captureContext(context)),
-      openGoals: () => this.navigate({ panel: "goals" }),
-      editGoals: () => void this.editGoals(),
-      openRecords: () => this.navigate({ panel: "records" }),
-      openRecord: (record) => void this.openProgressSource(record).catch((error) => new import_obsidian10.Notice(String(error))),
-      openPendingInbox: () => void this.openGlobalInbox(),
-      openInbox: () => this.viewMaterial("project", this.projectPath),
-      archive: (path) => void this.archive(path),
-      edit: (path) => void this.editProblem(path),
-      editProperty: (path, entity, field, anchor) => void this.editInlineProperty(path, entity, field, anchor).catch((error) => new import_obsidian10.Notice(String(error))),
-      toggleFocus: (problem) => void this.toggleFocus(problem.path, problem.focus),
-      openEvent: (event) => void (event.kind === "record" ? this.openProgressSource(event) : this.openFile(event.path)).catch((error) => new import_obsidian10.Notice(String(error))),
-      openPending: (input) => void this.openFile(input.path),
-      transitionPending: (input, status) => void this.transitionPending(input.path, status),
-      openSource: (entry) => this.openSource(entry),
-      editInputAssociations: (entry) => void this.editInputAssociations(entry).catch((error) => new import_obsidian10.Notice(String(error))),
-      viewMaterial: (kind, path) => this.viewMaterial(kind, path),
-      setInboxView: (view) => {
-        this.state.inboxView = view;
-        this.renderCurrent();
-      },
-      setInboxKind: (kind) => {
-        this.state.inboxKind = kind;
-        this.renderCurrent();
-      },
-      clearInboxAssociation: () => this.navigate({ inboxAssociation: null })
-    };
-  }
-  viewMaterial(kind, path) {
-    this.navigate({ panel: "inbox", inboxAssociation: path ? { kind, path } : null, inboxView: "all", query: "" });
-  }
-  renderCurrent() {
-    if (this.cachedFiles && !this.disposed) this.render();
-  }
-  render() {
-    if (!this.isViewVisible()) {
-      this.renderPending = true;
-      return;
-    }
-    this.renderPending = false;
-    let inboxProblemPaths = [];
-    const association = this.state.inboxAssociation;
-    if (association?.kind === "project" && this.cachedFiles && this.cachedProjects.some((project) => project.path === association.path)) inboxProblemPaths = buildProjectSnapshot(this.cachedFiles, association.path, { includeArchived: true, ...this.dataScope }).problems.map((problem) => problem.path);
-    const active = this.contentEl.ownerDocument.activeElement;
-    const composing = active && this.contentEl.contains(active) && active.matches('input.rw-search[data-composing="true"]');
-    if (!composing) {
-      this.columnController?.dispose();
-      this.columnController = void 0;
-      this.columnRoot = void 0;
-    }
-    const root = renderWorkbench(this.contentEl, { state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0, navigation: { canGoBack: this.pageHistory.canGoBack, canGoForward: this.pageHistory.canGoForward } }, this.actions());
-    if (root !== this.columnRoot) {
-      this.columnRoot = root;
-      this.columnController = attachColumnLayout(root, this.columnPreferences, (value) => {
-        this.columnPreferences = value;
-        void Promise.resolve().then(() => this.columnStorage.save?.(value)).catch((error) => new import_obsidian10.Notice("\u65E0\u6CD5\u4FDD\u5B58\u680F\u5E03\u5C40\uFF1A" + String(error)));
-      });
-    }
-  }
-  async openCapture(mode, context = {}) {
-    const directories = () => ({
-      paper: captureDestinations("paper", this.captureDirectories, this.inputFallback),
-      idea: captureDestinations("idea", this.captureDirectories, this.inputFallback),
-      note: captureDestinations("note", this.captureDirectories, this.inputFallback)
-    });
-    new InboxCaptureModal(this.app, { mode, kind: mode === "new" ? "idea" : "note", context, directories, candidates: this.candidates(), submit: async (input) => {
-      if (!CAPTURE_KINDS.includes(input.kind)) throw new Error("\u8BF7\u9009\u62E9\u6709\u6548\u7684\u8D44\u6599\u7C7B\u578B\u3002");
-      if (!input.directory || !directories()[input.kind].includes(input.directory)) throw new Error("\u4FDD\u5B58\u76EE\u5F55\u914D\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u8BE5\u7C7B\u578B\u7684\u4FDD\u5B58\u76EE\u5F55\u3002");
-      const path = await createInboxEntry(this.app, input, input.directory, this.templatePaths);
-      await this.refreshAffected(path);
-    } }).open();
-  }
-  async editInlineProperty(path, entity, field, anchor) {
-    const file = this.app.vault.getFileByPath(path);
-    if (!file) throw new Error("\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u3002");
-    const raw = await this.app.vault.read(file);
-    if (!anchor.isConnected || this.disposed) return;
-    const fm = parseNote({ path, content: raw }).frontmatter;
-    const expectedHash = sha256(raw);
-    const value = field === "tags" ? stringLinks(fm.tags) : typeof fm[field] === "string" ? fm[field] : "";
-    this.closePropertyEditor = openPropertyEditor(anchor, {
-      label: field === "status" ? entity === "problem" ? "\u95EE\u9898\u72B6\u6001" : "\u9879\u76EE\u72B6\u6001" : PROPERTY_LABELS[field],
-      mode: field === "tags" ? "tags" : field === "current_gate" || field === "next_milestone" ? "text" : "single",
-      value,
-      choices: getPropertySuggestions((this.cachedFiles ?? []).filter((item) => isPathInDirectories(item.path, entity === "project" ? this.dataScope.projectDirectories : this.dataScope.problemDirectories)), entity, field),
-      onSave: async (value2) => {
-        await saveInlineProperty(this.app, path, expectedHash, field, value2);
-        await this.refreshAffected(path);
-      }
-    });
-  }
-  async editInputAssociations(entry) {
-    const file = this.app.vault.getFileByPath(entry.path);
-    if (!file) throw new Error("\u8D44\u6599\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\u3002");
-    const raw = await this.app.vault.read(file);
-    const current = buildInboxIndex([{ path: entry.path, content: raw }], { includeArchived: true })[0];
-    if (!current) throw new Error("\u8D44\u6599\u8BB0\u5F55\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u3002");
-    const expectedHash = sha256(raw);
-    const candidates = this.candidates();
-    new InboxAssociationsModal(this.app, current, candidates, async (links2) => {
-      await updateInboxAssociations(this.app, entry.path, expectedHash, links2);
-      await this.refreshAffected(entry.path);
-    }, { onClose: () => this.renderCurrent() }).open();
-  }
-  openSource(entry) {
-    const value = entry.sourceValue?.trim();
-    if (!value) return;
-    if (/^https?:\/\//i.test(value)) {
-      window.open(value, "_blank", "noopener,noreferrer");
-      return;
-    }
-    const path = resolveAssociationPath(value, this.app.vault.getMarkdownFiles());
-    if (path) void this.openFile(path);
-    else new import_obsidian10.Notice("\u65E0\u6CD5\u627E\u5230\u5173\u8054\u7684\u6765\u6E90\u7B14\u8BB0\u3002");
-  }
-  async openProgressSource(record) {
-    const file = this.app.vault.getFileByPath(record.path);
-    if (!file) throw new Error("\u8BB0\u5F55\u539F\u6587\u5DF2\u4E0D\u5B58\u5728\u3002");
-    const raw = await this.app.vault.read(file);
-    const entries = parseProgressEntries({ path: file.path, content: raw }, this.progressHeading);
-    let matches = record.entryId ? entries.filter((entry2) => entry2.id === record.entryId) : entries.filter((entry2) => entry2.heading === (record.heading ?? ""));
-    if (!record.entryId) {
-      const group = matches.filter((entry2) => (entry2.group ?? "") === (record.recordGroup ?? ""));
-      if (group.length) matches = group;
-      const unchanged = typeof record.body === "string" ? matches.filter((entry2) => entry2.body === record.body) : [];
-      if (unchanged.length) matches = unchanged;
-    }
-    if (matches.length > 1) throw new Error("\u5B58\u5728\u91CD\u540D\u8BB0\u5F55\uFF0C\u65E0\u6CD5\u786E\u5B9A\u539F\u6587\u4F4D\u7F6E\uFF1B\u8BF7\u6253\u5F00\u65E5\u8BB0\u67E5\u770B\u3002");
-    const entry = matches[0];
-    if (!entry) throw new Error("\u8BB0\u5F55\u5DF2\u79FB\u52A8\u6216\u5220\u9664\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
-    await this.app.workspace.getLeaf("tab").openFile(file, { eState: { line: entry.line } });
-  }
-  async openNextSteps(path) {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian10.TFile)) throw new Error("\u95EE\u9898\u539F\u6587\u5DF2\u4E0D\u5B58\u5728\u3002");
-    const raw = await this.app.vault.read(file);
-    const section = readNextSteps(parseNote({ path, content: raw }));
-    const leaf = this.app.workspace.getLeaf("tab");
-    if (section.line === void 0) await leaf.openFile(file);
-    else await leaf.openFile(file, { eState: { line: section.line } });
-  }
-  async openFile(path) {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (file instanceof import_obsidian10.TFile) await this.app.workspace.getLeaf("tab").openFile(file);
-  }
-  async toggleFocus(problemPath, currentlyFocused) {
-    const projectPath = this.projectPath;
-    const project = this.app.vault.getAbstractFileByPath(projectPath);
-    if (!(project instanceof import_obsidian10.TFile)) return;
-    try {
-      const raw = await this.app.vault.read(project);
-      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw), this.cachedFiles ?? []);
-      await this.refreshAffected(projectPath);
-    } catch (error) {
-      new import_obsidian10.Notice(String(error));
-    }
-  }
-  async archive(path) {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian10.TFile)) return;
-    try {
-      await archiveEntity(this.app, path, sha256(await this.app.vault.read(file)));
-      await this.refresh();
-    } catch (error) {
-      new import_obsidian10.Notice(String(error));
-    }
-  }
-  showProjectContextMenu(path, event) {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian10.TFile)) return;
-    const menu = new import_obsidian10.Menu();
-    menu.addItem((item) => item.setTitle("\u6253\u5F00\u9879\u76EE\u7B14\u8BB0").setIcon("file-text").onClick(() => void this.openFile(path)));
-    menu.addItem((item) => item.setTitle("\u5F52\u6863\u9879\u76EE").setIcon("archive").onClick(async () => {
-      try {
-        await archiveEntity(this.app, path, sha256(await this.app.vault.read(file)));
-        await this.refresh();
-      } catch (error) {
-        new import_obsidian10.Notice(String(error));
-      }
-    }));
-    menu.addItem((item) => item.setTitle("\u5220\u9664\u9879\u76EE").setIcon("trash-2").setWarning(true).onClick(() => void this.confirmDeleteProject(file)));
-    menu.showAtMouseEvent(event);
-  }
-  async confirmDeleteProject(file) {
-    const modal = new import_obsidian10.ConfirmationModal(this.app);
-    modal.setContent(`\u786E\u5B9A\u5220\u9664\u9879\u76EE\u201C${file.basename}\u201D\u5417\uFF1F
-
-\u53EA\u5220\u9664\u9879\u76EE\u6587\u4EF6\uFF0C\u4E0D\u5220\u9664\u5173\u8054\u7684\u95EE\u9898\u3001\u4EFB\u52A1\u6216\u8D44\u6599\u3002`);
-    modal.addButton((button) => button.setButtonText("\u5220\u9664\u9879\u76EE").setWarning().onClick(async () => {
-      try {
-        await this.app.vault.adapter.remove(file.path);
-        await this.refresh();
-      } catch (error) {
-        new import_obsidian10.Notice(String(error));
-      }
-    }));
-    modal.addCancelButton("\u53D6\u6D88");
-    modal.open();
-  }
-  async editProblem(path) {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian10.TFile)) return;
-    try {
-      const raw = await this.app.vault.read(file);
-      if (this.disposed) return;
-      const fm = parseNote({ path, content: raw }).frontmatter;
-      const expectedHash = sha256(raw);
-      const initial = { status: String(fm.status ?? ""), stage: String(fm.stage ?? ""), researchRole: String(fm.research_role ?? "") };
-      new EditProblemModal(this.app, initial, async (result) => {
-        const patch = {};
-        for (const [key, field] of [["status", "status"], ["stage", "stage"], ["researchRole", "research_role"]]) {
-          if (result[key] !== initial[key].trim()) patch[field] = result[key];
-        }
-        if (!Object.keys(patch).length) return;
-        await writeFrontmatterWithExpectedHash(this.app, path, expectedHash, (frontmatter) => Object.assign(frontmatter, patch));
-        await this.refreshAffected(path);
-      }, { status: getPropertySuggestions(this.cachedFiles ?? [], "problem", "status"), stage: getPropertySuggestions(this.cachedFiles ?? [], "problem", "stage") }).open();
-    } catch (error) {
-      new import_obsidian10.Notice(String(error));
-    }
-  }
-  async editGoals() {
-    if (!this.snapshot) return;
-    const file = this.app.vault.getAbstractFileByPath(this.projectPath);
-    if (!(file instanceof import_obsidian10.TFile)) return;
-    new EditGoalsModal(this.app, { currentGate: this.snapshot.project.currentGate ?? "", nextMilestone: this.snapshot.project.nextMilestone ?? "" }, async (result) => {
-      try {
-        await writeFrontmatterWithExpectedHash(this.app, this.projectPath, sha256(await this.app.vault.read(file)), (frontmatter) => {
-          frontmatter.current_gate = result.currentGate;
-          frontmatter.next_milestone = result.nextMilestone;
-        });
-        await this.refresh();
-      } catch (error) {
-        new import_obsidian10.Notice(String(error));
-      }
-    }).open();
-  }
-  async editTask(path) {
-    const file = this.app.vault.getAbstractFileByPath(path);
-    if (!(file instanceof import_obsidian10.TFile)) return;
-    const cache2 = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-    new EditTaskModal(this.app, { status: String(cache2.status ?? "open"), priority: String(cache2.priority ?? ""), due: String(cache2.due ?? "") }, async (result) => {
-      try {
-        await updateTask(this.app, path, result, sha256(await this.app.vault.read(file)));
-        await this.refresh();
-      } catch (error) {
-        new import_obsidian10.Notice(String(error));
-      }
-    }).open();
-  }
-  async associateProblem() {
-    const files = this.cachedFiles ?? [];
-    const current = new Set(this.snapshot?.problems.map((problem) => problem.path) ?? []);
-    const candidates = getUnassociatedProblemCandidates(files, current, this.dataScope.problemDirectories);
-    const projectPath = this.projectPath;
-    new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => {
-      const project = this.app.vault.getAbstractFileByPath(projectPath);
-      if (!(project instanceof import_obsidian10.TFile)) throw new Error("\u9879\u76EE\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\u3002");
-      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)), focusFiles: this.cachedFiles ?? [] });
-      await this.refreshAffected(projectPath);
-    }).open();
-  }
-  async openProjectWizard() {
-    try {
-      this.requireDirectory("projectDirectories");
-      this.requireDirectory("problemDirectories");
-    } catch (error) {
-      new import_obsidian10.Notice(String(error));
-      return;
-    }
-    new ProjectWizard(this.app, async (result) => {
-      const created = await createProjectBundle(this.app, result, this.dataScope, this.templatePaths);
-      this.projectPath = created.projectPath;
-      this.state.projectPath = created.projectPath;
-      await this.refresh();
-      await this.openFile(created.problemPath);
-    }).open();
-  }
-  async createProblem() {
-    try {
-      this.requireDirectory("problemDirectories");
-    } catch (error) {
-      new import_obsidian10.Notice(String(error));
-      return;
-    }
-    new ProblemModal(this.app, async (result) => {
-      if (!this.snapshot) return;
-      const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: "inbox", stage: "inbox", researchRole: "mainline", focus: false }, this.dataScope, this.templatePaths, this.cachedFiles ?? []);
-      await this.refresh();
-      await this.openFile(path);
-    }).open();
-  }
-  async createTask() {
-    let directory;
-    try {
-      directory = this.requireDirectory("taskDirectories");
-    } catch (error) {
-      new import_obsidian10.Notice(String(error));
-      return;
-    }
-    new TaskModal(this.app, async (title) => {
-      await createTaskEntry(this.app, { title, project: this.snapshot?.project.title ?? "Project", projectPath: this.projectPath }, directory, this.templatePaths);
-      await this.refresh();
-    }).open();
-  }
-  async openGlobalInbox() {
-    this.navigate({ panel: "inbox", inboxAssociation: null, inboxView: "pending", inboxKind: "all", query: "" });
-  }
-  async captureExistingNote() {
-    await this.openCapture("reference", {});
-  }
-  async createPending() {
-    await this.openCapture("new", {});
-  }
-  async transitionPending(path, status) {
-    const file = this.app.vault.getFileByPath(path);
-    if (!file) return;
-    try {
-      const raw = await this.app.vault.read(file);
-      await changeInboxState(this.app, path, sha256(raw), status);
-      await this.refreshAffected(path);
-    } catch (error) {
-      new import_obsidian10.Notice(String(error));
-      this.renderCurrent();
-    }
-  }
-};
-
-// src/ui/settings.ts
-var import_obsidian11 = require("obsidian");
-
 // src/ui/settings-model.ts
 var DEFAULT_SETTINGS = { progressHeading: "Research", density: "comfortable", accentMode: "theme", rightRail: "fixed", tagMode: "full", iconStyle: "linear", columnLayout: normalizeColumnPreferences(), templatePaths: DEFAULT_TEMPLATE_PATHS, captureDirectories: normalizeCaptureDirectories(void 0), ...DEFAULT_DATA_SCOPE };
 
-// src/ui/settings.ts
-var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingTab {
-  constructor(app, plugin) {
-    super(app, plugin);
-    __publicField(this, "workbenchPlugin");
-    this.workbenchPlugin = plugin;
+// src/ui/modals/research-text-modal.ts
+var import_obsidian10 = require("obsidian");
+var ResearchTextModal = class extends import_obsidian10.Modal {
+  constructor(app, title, fields, submit) {
+    super(app);
+    this.title = title;
+    this.fields = fields;
+    this.submit = submit;
+    __publicField(this, "saving", false);
   }
-  display() {
-    const plugin = this.workbenchPlugin;
-    this.containerEl.empty();
-    new import_obsidian11.Setting(this.containerEl).setName("Appearance").setHeading();
-    new import_obsidian11.Setting(this.containerEl).setName("\u4FE1\u606F\u5BC6\u5EA6").addDropdown((dropdown) => dropdown.addOptions({ comfortable: "\u8212\u9002", standard: "\u6807\u51C6", compact: "\u7D27\u51D1" }).setValue(plugin.settings.density).onChange(async (value) => {
-      await plugin.saveSettings({ density: value });
-    }));
-    new import_obsidian11.Setting(this.containerEl).setName("\u5F3A\u8C03\u8272").addDropdown((dropdown) => dropdown.addOptions({ theme: "\u8DDF\u968F Obsidian", indigo: "\u975B\u7D2B" }).setValue(plugin.settings.accentMode).onChange(async (value) => {
-      await plugin.saveSettings({ accentMode: value });
-    }));
-    new import_obsidian11.Setting(this.containerEl).setName("\u6807\u7B7E\u663E\u793A").addDropdown((dropdown) => dropdown.addOptions({ full: "\u5B8C\u6574", compact: "\u7D27\u51D1", icon: "\u53EA\u663E\u793A\u56FE\u6807" }).setValue(plugin.settings.tagMode).onChange(async (value) => {
-      await plugin.saveSettings({ tagMode: value });
-    }));
-    new import_obsidian11.Setting(this.containerEl).setName("\u56FE\u6807\u98CE\u683C").addDropdown((dropdown) => dropdown.addOptions({ linear: "\u7EBF\u6027", solid: "\u5B9E\u5FC3" }).setValue(plugin.settings.iconStyle).onChange(async (value) => {
-      await plugin.saveSettings({ iconStyle: value });
-    }));
-    new import_obsidian11.Setting(this.containerEl).setName("Templates").setHeading();
-    const templateSetting = (name, key) => {
-      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc("Vault \u5185\u76F8\u5BF9 Markdown \u8DEF\u5F84\uFF1B\u7559\u7A7A\u4F7F\u7528\u5185\u7F6E\u6A21\u677F\u3002").addText((text) => {
-        text.inputEl.setAttribute("aria-label", name);
-        text.setValue(plugin.settings.templatePaths[key]).onChange(async (value) => {
-          await plugin.saveSettings({ templatePaths: { [key]: normalizeTemplatePaths({ [key]: value })[key] } });
-        });
-      });
-    };
-    templateSetting("\u9879\u76EE\u6A21\u677F", "project");
-    templateSetting("\u95EE\u9898\u6A21\u677F", "problem");
-    templateSetting("\u4EFB\u52A1\u6A21\u677F", "task");
-    templateSetting("\u8BBA\u6587\u6A21\u677F", "paper");
-    templateSetting("\u60F3\u6CD5\u6A21\u677F", "idea");
-    templateSetting("\u7B14\u8BB0\u6A21\u677F", "note");
-    new import_obsidian11.Setting(this.containerEl).setName("Data scope").setHeading();
-    const scopeKeys = ["projectDirectories", "problemDirectories", "taskDirectories", "inputDirectories", "recordDirectories"];
-    const capture = normalizeCaptureDirectories(plugin.settings.captureDirectories);
-    const drafts = /* @__PURE__ */ new Map();
-    const controls = [];
-    const directorySetting = (name, description, key, initial) => {
-      const draft = { name, value: initial.join(", ") };
-      drafts.set(key, draft);
-      new import_obsidian11.Setting(this.containerEl).setName(name).setDesc(description).addText((text) => {
-        text.inputEl.setAttribute("aria-label", name);
-        controls.push(text.inputEl);
-        text.setValue(draft.value).onChange((value) => {
-          draft.value = value;
-        });
-      });
-    };
-    directorySetting("\u9879\u76EE\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u548C\u76D1\u542C\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u9879\u76EE Markdown\u3002\u8DEF\u5F84\u76F8\u5BF9 Vault \u6839\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\u3002", "projectDirectories", plugin.settings.projectDirectories);
-    directorySetting("\u95EE\u9898\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u95EE\u9898\u3002", "problemDirectories", plugin.settings.problemDirectories);
-    directorySetting("\u4EFB\u52A1\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u4EFB\u52A1\u3002", "taskDirectories", plugin.settings.taskDirectories);
-    directorySetting("\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55", "\u8D44\u6599\u7C7B\u578B\u672A\u5355\u72EC\u914D\u7F6E\u65F6\u4F7F\u7528\u8FD9\u4E9B\u76EE\u5F55\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\u3002", "inputDirectories", plugin.settings.inputDirectories);
-    directorySetting("\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55", "\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u8FDB\u5C55\uFF0C\u5E76\u9650\u5236\u65E5\u8BB0\u5199\u5165\u8303\u56F4\uFF1B\u65E5\u8BB0\u76EE\u5F55\u3001\u65E5\u671F\u683C\u5F0F\u548C\u6A21\u677F\u6CBF\u7528 Daily Notes \u8BBE\u7F6E\u3002", "recordDirectories", plugin.settings.recordDirectories);
-    let progressHeading = plugin.settings.progressHeading;
-    new import_obsidian11.Setting(this.containerEl).setName("\u7814\u7A76\u8BB0\u5F55\u5C0F\u8282\u6807\u9898").setDesc("\u9ED8\u8BA4 Research\uFF0C\u517C\u5BB9\u65E2\u6709\u7814\u7A76\u8BB0\u5F55\u6807\u9898\uFF1B\u4FEE\u6539\u540E\u70B9\u51FB\u4E0B\u65B9\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E\u3002").addText((text) => {
-      text.inputEl.setAttribute("aria-label", "\u7814\u7A76\u8BB0\u5F55\u5C0F\u8282\u6807\u9898");
-      controls.push(text.inputEl);
-      text.setValue(progressHeading).onChange((value) => {
-        progressHeading = value;
-      });
-    });
-    new import_obsidian11.Setting(this.containerEl).setName("\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55").setHeading();
-    for (const [kind, name] of [["paper", "\u8BBA\u6587\u4FDD\u5B58\u76EE\u5F55"], ["idea", "\u60F3\u6CD5\u4FDD\u5B58\u76EE\u5F55"], ["note", "\u7B14\u8BB0\u4FDD\u5B58\u76EE\u5F55"]]) {
-      directorySetting(name, "\u8BFB\u53D6\u3001\u76D1\u542C\u5E76\u7EDF\u8BA1\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u8D44\u6599\u3002\u586B\u5199 Vault \u6839\u76EE\u5F55\u4E0B\u5DF2\u5B58\u5728\u7684\u76F8\u5BF9\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\uFF0C\u5F55\u5165\u65F6\u53EF\u5207\u6362\u3002\u7559\u7A7A\u6CBF\u7528\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u3002", kind, capture[kind]);
+  close() {
+    if (!this.saving) super.close();
+  }
+  onOpen() {
+    this.titleEl.setText(this.title);
+    this.contentEl.addClass("rw-modal-form");
+    const inputs = /* @__PURE__ */ new Map();
+    for (const field of this.fields) {
+      const label = this.contentEl.createEl("label", { cls: "rw-form-field" });
+      label.createSpan({ cls: "rw-form-label", text: field.label });
+      label.createEl("small", { cls: "rw-form-description", text: field.description });
+      const input = label.createEl("textarea", { cls: "rw-modal-textarea" });
+      input.name = field.key;
+      input.value = field.value ?? "";
+      input.rows = 3;
+      inputs.set(field.key, input);
     }
-    const error = this.containerEl.createDiv({ cls: "rw-form-error" });
+    const error = this.contentEl.createDiv({ cls: "rw-form-error" });
     error.setAttribute("role", "alert");
-    const message = this.containerEl.createDiv();
-    message.setAttribute("role", "status");
-    let saving = false;
-    new import_obsidian11.Setting(this.containerEl).setName("\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E").setDesc("\u7EDF\u4E00\u4FDD\u5B58\u4EE5\u4E0A\u76EE\u5F55\u914D\u7F6E\u5E76\u66F4\u65B0\u5DE5\u4F5C\u53F0\u3002").addButton((button) => button.setButtonText("\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E").setCta().onClick(async () => {
-      if (saving) return;
+    const actions = this.contentEl.createDiv({ cls: "modal-button-container" });
+    actions.createEl("button", { text: "\u53D6\u6D88" }).onclick = () => this.close();
+    const save2 = actions.createEl("button", { text: "\u4FDD\u5B58", cls: "mod-cta" });
+    save2.dataset.action = "save";
+    save2.onclick = async () => {
+      if (this.saving) return;
+      this.saving = true;
       error.setText("");
-      message.setText("");
-      if (!progressHeading.trim() || /[\r\n#]/.test(progressHeading)) {
-        error.setText("\u7814\u7A76\u8BB0\u5F55\u5C0F\u8282\u6807\u9898\u8BF7\u8F93\u5165\u5355\u884C\u6587\u5B57\uFF0C\u4E0D\u5305\u542B #\u3002");
-        return;
-      }
-      const parsed = /* @__PURE__ */ new Map();
-      for (const [key, draft] of drafts) {
-        try {
-          parsed.set(key, parseDirectoryDraft(draft.value));
-        } catch (reason) {
-          error.setText(`${draft.name}\uFF1A${reason instanceof Error ? reason.message : String(reason)}`);
-          return;
-        }
-      }
-      saving = true;
-      button.setDisabled(true);
+      const controls = Array.from(this.contentEl.querySelectorAll("button,textarea"));
       controls.forEach((control) => {
         control.disabled = true;
       });
-      const patch = { progressHeading: progressHeading.trim(), captureDirectories: { paper: parsed.get("paper"), idea: parsed.get("idea"), note: parsed.get("note") } };
-      scopeKeys.forEach((key) => {
-        patch[key] = parsed.get(key);
-      });
       try {
-        await plugin.saveSettings(patch);
-        message.setText("\u76EE\u5F55\u8BBE\u7F6E\u5DF2\u5E94\u7528\u3002");
+        await this.submit(Object.fromEntries([...inputs].map(([key, input]) => [key, input.value.trim()])));
+        this.saving = false;
+        this.close();
       } catch (reason) {
         error.setText(reason instanceof Error ? reason.message : String(reason));
       } finally {
-        saving = false;
-        button.setDisabled(false);
+        this.saving = false;
         controls.forEach((control) => {
           control.disabled = false;
         });
       }
-    }));
+    };
+  }
+  onClose() {
+    this.contentEl.empty();
   }
 };
 
-// src/ui/progress-controller.ts
-var import_obsidian15 = require("obsidian");
+// src/ui/modals/research-anchor-modal.ts
+var ResearchAnchorModal = class extends ResearchTextModal {
+  constructor(app, initial, submit) {
+    super(app, "\u9879\u76EE\u7814\u7A76\u65B9\u5411", [
+      { key: "research_question", label: "\u5F53\u524D\u6838\u5FC3\u7814\u7A76\u95EE\u9898", description: "\u9879\u76EE\u6700\u7EC8\u5E0C\u671B\u56DE\u7B54\u4EC0\u4E48\uFF1F", value: initial.research_question },
+      { key: "paper_claim", label: "\u6682\u5B9A\u8BBA\u6587\u8D21\u732E", description: "\u5E0C\u671B\u7528\u4EC0\u4E48\u8BC1\u636E\u652F\u6301\u4EC0\u4E48\u8D21\u732E\uFF1F\u53EF\u968F\u8BA4\u8BC6\u66F4\u65B0\u3002", value: initial.paper_claim }
+    ], async (value) => {
+      const patch = {};
+      for (const key of ["research_question", "paper_claim"]) if (value[key] !== (initial[key] ?? "").trim()) patch[key] = value[key];
+      if (Object.keys(patch).length) await submit(patch);
+    });
+  }
+};
+
+// src/ui/modals/validation-plan-modal.ts
+var ValidationPlanModal = class extends ResearchTextModal {
+  constructor(app, initial, submit) {
+    const descriptions = { claim: "\u8FD9\u4E00\u6B65\u8981\u68C0\u9A8C\u54EA\u4E2A\u5224\u65AD\u6216\u5047\u8BBE\uFF1F", why: "\u5B83\u4E0E\u9879\u76EE\u76EE\u6807\u6709\u4EC0\u4E48\u5173\u7CFB\uFF1F\u4E3A\u4EC0\u4E48\u73B0\u5728\u505A\uFF1F", method: "\u91C7\u7528\u54EA\u4E9B\u65B9\u6CD5\u3001\u5BF9\u7167\u6216\u6D88\u878D\uFF1F", criteria: "\u54EA\u4E9B\u7ED3\u679C\u652F\u6301\u3001\u5426\u5B9A\u6216\u4ECD\u65E0\u6CD5\u533A\u5206\u8FD9\u4E2A\u5224\u65AD\uFF1F" };
+    super(app, "\u95EE\u9898\u9A8C\u8BC1\u8BA1\u5212", VALIDATION_FIELDS.map(([key, label]) => ({ key, label, value: initial[key], description: descriptions[key] })), submit);
+  }
+};
+
+// src/ui/modals/research-reasoning-modal.ts
+var import_obsidian11 = require("obsidian");
+
+// src/ui/components/research-reasoning-fields.ts
+function createReasoningFields(container, options) {
+  const initial = normalizeReasoning(options.initial), selected = new Map((initial.parents ?? []).map((parent) => [parent.path + "#" + parent.blockId, parent]));
+  const wrapper = container.createEl("details", { cls: "rw-reasoning-fields" });
+  wrapper.open = !options.collapsed;
+  wrapper.createEl("summary", { text: "\u7814\u7A76\u63A8\u7406\u4E0E\u627F\u63A5\uFF08\u53EF\u9009\uFF09" });
+  wrapper.createEl("p", { cls: "rw-form-description", text: "\u6B63\u6587\u8BB0\u5F55\u89C2\u5BDF\u4E0E\u7ED3\u679C\uFF1B\u8FD9\u91CC\u8865\u5145\u4E3A\u4F55\u505A\u3001\u5982\u4F55\u7406\u89E3\uFF0C\u4EE5\u53CA\u4E0B\u4E00\u6B65\u3002\u7559\u7A7A\u4E5F\u53EF\u5FEB\u901F\u8BB0\u5F55\u3002" });
+  let inherit;
+  if (options.inheritPlan) {
+    const label = wrapper.createEl("label", { cls: "rw-form-field" });
+    inherit = label.createEl("input", { type: "checkbox" });
+    inherit.checked = true;
+    inherit.name = "inheritPlan";
+    label.appendText(" \u4FDD\u5B58\u65F6\u9644\u4E0A\u6240\u9009\u95EE\u9898\u7684\u5F53\u524D\u9A8C\u8BC1\u8BA1\u5212\u5FEB\u7167\uFF08\u5355\u72EC\u586B\u5199\u7684\u5B57\u6BB5\u4F18\u5148\uFF09");
+  }
+  const descriptions = { claim: "\u672C\u8F6E\u8981\u68C0\u9A8C\u4EC0\u4E48\u5224\u65AD\uFF1F", why: "\u4E3A\u4EC0\u4E48\u505A\uFF1F\u5B83\u5982\u4F55\u670D\u52A1\u9879\u76EE\u76EE\u6807\uFF1F", method: "\u600E\u4E48\u9A8C\u8BC1\uFF1F\u7528\u4E86\u54EA\u4E9B\u5BF9\u7167\uFF1F", criteria: "\u4E0D\u540C\u7ED3\u679C\u5206\u522B\u610F\u5473\u7740\u4EC0\u4E48\uFF1F", interpretation: "\u7ED3\u679C\u652F\u6301\u6216\u6539\u53D8\u4E86\u4EC0\u4E48\u8BA4\u8BC6\uFF1F\u8FD8\u5B58\u5728\u54EA\u4E9B\u89E3\u91CA\uFF1F", next: "\u63A5\u4E0B\u6765\u505A\u4EC0\u4E48\uFF0C\u4E3A\u4EC0\u4E48\uFF1F", linkReason: "\u524D\u9762\u7684\u54EA\u4E9B\u53D1\u73B0\u4F7F\u4F60\u51B3\u5B9A\u63A8\u8FDB\u672C\u8F6E\uFF1F" };
+  const fields = /* @__PURE__ */ new Map();
+  for (const [key, label] of REASONING_FIELDS) {
+    const group = wrapper.createEl("label", { cls: "rw-form-field" });
+    group.createSpan({ cls: "rw-form-label", text: label });
+    group.createEl("small", { cls: "rw-form-description", text: descriptions[key] });
+    const input = group.createEl("textarea", { cls: "rw-modal-textarea" });
+    input.name = key;
+    input.rows = 2;
+    input.value = initial[key] ?? "";
+    fields.set(key, input);
+  }
+  const decisionLabel = wrapper.createEl("label", { cls: "rw-form-field" });
+  decisionLabel.createSpan({ cls: "rw-form-label", text: "\u63A8\u8FDB\u51B3\u5B9A" });
+  const decision = decisionLabel.createEl("select", { cls: "rw-modal-control" });
+  decision.name = "decision";
+  Object.entries(RESEARCH_DECISIONS).forEach(([value, text]) => decision.createEl("option", { value, text }));
+  decision.value = initial.decision ?? "uncertain";
+  const parents = wrapper.createEl("details", { cls: "rw-research-parents" });
+  parents.dataset.parents = "";
+  parents.createEl("summary", { text: "\u9009\u62E9\u627F\u63A5\u8BB0\u5F55" });
+  const list = parents.createDiv();
+  let disabled = false, disposed = false, generation = 0, loaded = false;
+  const setDisabled = (value) => {
+    disabled = value;
+    wrapper.querySelectorAll("input,textarea,select").forEach((control) => {
+      control.disabled = value;
+    });
+  };
+  const show = (records) => {
+    list.empty();
+    const candidates = buildResearchHistory(records).nodes.filter((node) => node.eligibleParent);
+    const choices = new Map(candidates.map((node) => {
+      const record = node.record;
+      const value = { path: record.path, entryId: record.entryId, blockId: record.blockId, title: record.title };
+      return [value.path + "#" + value.blockId, { value, text: (record.date ?? "") + " " + (record.time ?? "") + " \xB7 " + record.title }];
+    }));
+    selected.forEach((value, key) => {
+      if (!choices.has(key)) choices.set(key, { value, text: (value.title ?? value.path) + "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF0C\u53EF\u79FB\u9664\uFF09" });
+    });
+    if (!choices.size) list.createEl("p", { cls: "rw-muted", text: "\u6CA1\u6709\u53EF\u627F\u63A5\u7684\u7A33\u5B9A\u8BB0\u5F55\uFF1B\u65E7\u8BB0\u5F55\u53EF\u5148\u5728\u7814\u7A76\u5386\u7A0B\u4E2D\u8865\u5145\u63A8\u7406\u3002" });
+    for (const [key, choice] of choices) {
+      const label = list.createEl("label", { cls: "rw-parent-option" });
+      const input = label.createEl("input", { type: "checkbox" });
+      input.dataset.parentOption = "";
+      input.checked = selected.has(key);
+      input.disabled = disabled;
+      label.appendText(choice.text);
+      input.onchange = () => {
+        if (input.checked) selected.set(key, choice.value);
+        else selected.delete(key);
+      };
+    }
+  };
+  const load = async () => {
+    if (loaded || disposed || !parents.open) return;
+    loaded = true;
+    const version = ++generation;
+    list.setText("\u6B63\u5728\u52A0\u8F7D\u627F\u63A5\u8BB0\u5F55\u2026");
+    try {
+      const records = await options.loadParents();
+      if (!disposed && version === generation) show(records);
+    } catch (error) {
+      if (!disposed && version === generation) {
+        loaded = false;
+        list.setText("\u52A0\u8F7D\u5931\u8D25\uFF1A" + String(error) + "\u3002\u6536\u8D77\u540E\u53EF\u91CD\u8BD5\u3002");
+      }
+    }
+  };
+  parents.ontoggle = () => void load();
+  return {
+    getValue: () => normalizeReasoning({ ...Object.fromEntries([...fields].map(([key, input]) => [key, input.value])), decision: decision.value, parents: [...selected.values()] }),
+    inheritPlan: () => inherit?.checked === true,
+    setDisabled,
+    refreshParents: () => {
+      generation++;
+      loaded = false;
+      if (parents.open) void load();
+    },
+    dispose: () => {
+      disposed = true;
+      generation++;
+      parents.ontoggle = null;
+    }
+  };
+}
+
+// src/ui/modals/research-reasoning-modal.ts
+var ResearchReasoningModal = class extends import_obsidian11.Modal {
+  constructor(app, record, loadParents, submit) {
+    super(app);
+    this.record = record;
+    this.loadParents = loadParents;
+    this.submit = submit;
+    __publicField(this, "saving", false);
+    __publicField(this, "fields");
+  }
+  close() {
+    if (!this.saving) super.close();
+  }
+  onOpen() {
+    this.titleEl.setText("\u8865\u5145\u7814\u7A76\u63A8\u7406");
+    this.contentEl.addClass("rw-modal-form");
+    this.contentEl.createEl("p", { cls: "rw-form-description", text: "\u539F\u59CB\u89C2\u5BDF\u4E0E\u7ED3\u679C\uFF08\u53EA\u8BFB\uFF09 \xB7 " + (this.record.date ?? "") + " " + (this.record.time ?? "") });
+    this.contentEl.createEl("pre", { cls: "rw-research-observation", text: this.record.body ?? this.record.title });
+    this.fields = createReasoningFields(this.contentEl, { initial: this.record.reasoning, loadParents: this.loadParents });
+    const error = this.contentEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
+    const actions = this.contentEl.createDiv({ cls: "modal-button-container" });
+    const cancel = actions.createEl("button", { text: "\u53D6\u6D88" });
+    cancel.onclick = () => this.close();
+    const save2 = actions.createEl("button", { text: "\u4FDD\u5B58\u63A8\u7406\u8865\u5145", cls: "mod-cta" });
+    save2.dataset.action = "save";
+    save2.onclick = async () => {
+      if (this.saving) return;
+      this.saving = true;
+      error.setText("");
+      this.fields.setDisabled(true);
+      save2.disabled = cancel.disabled = true;
+      try {
+        await this.submit(this.fields.getValue());
+        this.saving = false;
+        this.close();
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        this.saving = false;
+        this.fields?.setDisabled(false);
+        save2.disabled = cancel.disabled = false;
+      }
+    };
+  }
+  onClose() {
+    this.fields?.dispose();
+    this.contentEl.empty();
+  }
+};
+
+// src/ui/progress-writes.ts
+var import_obsidian13 = require("obsidian");
 
 // src/ui/daily-note-config.ts
 var import_obsidian12 = require("obsidian");
@@ -10061,122 +10098,10 @@ function dailyPlanKey(plan) {
   return JSON.stringify([plan.path, plan.templatePath, plan.sectionHeading]);
 }
 
-// src/ui/modals/progress-capture-modal.ts
-var import_obsidian13 = require("obsidian");
-var ProgressCaptureModal = class extends import_obsidian13.Modal {
-  constructor(app, options) {
-    super(app);
-    this.options = options;
-    __publicField(this, "saving", false);
-    __publicField(this, "committed", false);
-  }
-  close() {
-    if (!this.saving) super.close();
-  }
-  focusBody() {
-    this.contentEl.querySelector("[name=body]")?.focus();
-  }
-  onOpen() {
-    this.contentEl.addClass("rw-modal-form", "rw-progress-modal");
-    this.titleEl.setText("\u8BB0\u5F55\u7814\u7A76\u8FDB\u5C55");
-    const target = this.contentEl.createEl("p", { cls: "rw-form-description rw-progress-destination" });
-    target.setAttribute("aria-live", "polite");
-    target.setText(this.options.destination());
-    const title = createModalField(this.contentEl, { key: "progressTitle", control: "input", value: this.options.initial.title }).input;
-    title.name = "title";
-    const body = createModalField(this.contentEl, { key: "progressBody", control: "textarea", value: this.options.initial.body, required: true }).input;
-    body.name = "body";
-    body.rows = 10;
-    const extras = this.contentEl.createDiv({ cls: "rw-editor-actions" });
-    for (const label of ["Questions", "Next Steps"]) {
-      const add = extras.createEl("button", { text: "+ " + label, type: "button" });
-      add.onclick = () => {
-        const next = insertOptionalProgressSection(body.value, label);
-        body.value = next.body;
-        body.focus();
-        body.setSelectionRange(next.cursor, next.cursor);
-      };
-    }
-    const project = createModalField(this.contentEl, { key: "progressProject", control: "select" }).input;
-    project.name = "project";
-    const problem = createModalField(this.contentEl, { key: "progressProblem", control: "select" }).input;
-    problem.name = "problem";
-    const populate = (select, choices, value, empty) => {
-      select.empty();
-      select.createEl("option", { value: "", text: empty });
-      choices.forEach((choice) => select.createEl("option", { value: choice.path, text: choice.title }));
-      if (value && !choices.some((choice) => choice.path === value)) select.createEl("option", { value, text: value + "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09" });
-      select.value = value;
-    };
-    let initialized = false;
-    const refresh = () => {
-      const projectValue = initialized ? project.value : this.options.initial.projectPath || "";
-      const problemValue = initialized ? problem.value : this.options.initial.problemPath || "";
-      const choices = this.options.candidates();
-      populate(project, choices.projects, projectValue, "\u4E0D\u5173\u8054\u9879\u76EE");
-      populate(problem, choices.problems, problemValue, "\u4E0D\u5173\u8054\u95EE\u9898");
-      target.setText(this.options.destination());
-      initialized = true;
-    };
-    refresh();
-    const error = this.contentEl.createDiv({ cls: "rw-form-error" });
-    error.setAttribute("role", "alert");
-    const actions = this.contentEl.createDiv({ cls: "modal-button-container" });
-    const cancel = actions.createEl("button", { text: "\u53D6\u6D88", type: "button" });
-    cancel.dataset.action = "cancel";
-    cancel.onclick = () => this.close();
-    const save2 = actions.createEl("button", { cls: "mod-cta", text: "\u4FDD\u5B58\u5230\u65E5\u8BB0", type: "button" });
-    save2.dataset.action = "save";
-    const submit = async () => {
-      if (this.saving) return;
-      error.setText("");
-      const cleanedBody = cleanOptionalProgressSections(body.value);
-      if (!cleanedBody.trim()) {
-        error.setText("\u8BF7\u586B\u5199\u8FDB\u5C55\u6B63\u6587\u3002");
-        body.focus();
-        return;
-      }
-      this.saving = true;
-      const controls = Array.from(this.contentEl.querySelectorAll("input,textarea,select,button"));
-      controls.forEach((control) => {
-        control.disabled = true;
-      });
-      try {
-        const result = await this.options.submit({ title: title.value.trim(), body: cleanedBody, projectPath: project.value || void 0, problemPath: problem.value || void 0 });
-        this.committed = true;
-        this.saving = false;
-        this.close();
-        this.options.saved(result);
-      } catch (reason) {
-        error.setText(reason instanceof Error ? reason.message : String(reason));
-        refresh();
-      } finally {
-        this.saving = false;
-        controls.forEach((control) => {
-          control.disabled = false;
-        });
-      }
-    };
-    save2.onclick = () => void submit();
-    this.contentEl.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
-        event.preventDefault();
-        void submit();
-      }
-    });
-    body.focus();
-  }
-  onClose() {
-    this.contentEl.empty();
-    if (!this.committed) this.options.cancelled();
-  }
-};
-
 // src/ui/progress-writes.ts
-var import_obsidian14 = require("obsidian");
 var writes = /* @__PURE__ */ new WeakMap();
 function renderDailyTemplate(raw, plan) {
-  const content = raw.replace(/\{\{\s*(date|time|title)(?::([^}]+))?\s*\}\}/g, (_match, name, format) => name === "title" ? plan.basename : import_obsidian14.moment.utc(plan.now).local().format(format?.trim() || (name === "date" ? "YYYY-MM-DD" : "HH:mm")));
+  const content = raw.replace(/\{\{\s*(date|time|title)(?::([^}]+))?\s*\}\}/g, (_match, name, format) => name === "title" ? plan.basename : import_obsidian13.moment.utc(plan.now).local().format(format?.trim() || (name === "date" ? "YYYY-MM-DD" : "HH:mm")));
   if (/\{\{[\s\S]*?\}\}/.test(content)) throw new Error("\u65E5\u8BB0\u6A21\u677F\u5305\u542B\u672A\u8BC6\u522B\u7684\u53D8\u91CF\uFF0C\u8BF7\u4F7F\u7528\u65E5\u671F\u3001\u65F6\u95F4\u3001\u6807\u9898\u53D8\u91CF\u6216 Templater\u3002");
   return content;
 }
@@ -10263,22 +10188,1126 @@ async function save(app, plan, draft, references) {
     throw error;
   }
 }
-function saveProgressRecord(app, plan, draft, references = app.vault.getMarkdownFiles()) {
+function serializeProgressWrite(app, path, operation) {
   let queue = writes.get(app);
   if (!queue) {
     queue = /* @__PURE__ */ new Map();
     writes.set(app, queue);
   }
-  const previous = queue.get(plan.path) ?? Promise.resolve();
+  const previous = queue.get(path) ?? Promise.resolve();
   const task = previous.catch(() => {
-  }).then(() => save(app, plan, draft, references));
-  queue.set(plan.path, task);
+  }).then(operation);
+  queue.set(path, task);
   const clear = () => {
-    if (queue.get(plan.path) === task) queue.delete(plan.path);
+    if (queue.get(path) === task) queue.delete(path);
   };
   void task.then(clear, clear);
   return task;
 }
+function serializeResearchWrite(app, operation) {
+  return serializeProgressWrite(app, "research-relationships", operation);
+}
+function saveProgressRecord(app, plan, draft, references = app.vault.getMarkdownFiles()) {
+  return serializeProgressWrite(app, plan.path, () => save(app, plan, draft, references));
+}
+
+// src/ui/research-writes.ts
+function checkScope(path, roots, settings) {
+  validateMarkdownPath(path);
+  if (!isPathInDirectories(path, roots) || Object.values(settings.templatePaths).includes(path)) throw new Error("\u6587\u4EF6\u5DF2\u79BB\u5F00\u914D\u7F6E\u8303\u56F4\u6216\u5C5E\u4E8E\u6A21\u677F\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u3002");
+}
+async function writeResearchAnchor(app, path, expectedHash, patch, settings) {
+  checkScope(path, settings.projectDirectories, settings);
+  await writeFrontmatterWithExpectedHash(app, path, expectedHash, (fields) => {
+    if (fields.type !== "project") throw new Error("\u6587\u4EF6\u5DF2\u4E0D\u662F\u9879\u76EE\u3002");
+    for (const key of ["research_question", "paper_claim"]) if (patch[key] !== void 0) fields[key] = patch[key].trim();
+  });
+}
+async function writeProblemPlan(app, path, expectedHash, plan, settings) {
+  checkScope(path, settings.problemDirectories, settings);
+  const file = app.vault.getFileByPath(path);
+  if (!file) throw new Error("\u627E\u4E0D\u5230\u95EE\u9898\u6587\u4EF6\u3002");
+  await app.vault.process(file, (raw) => {
+    assertExpectedHash(raw, expectedHash);
+    if (parseNote({ path, content: raw }).frontmatter.type !== "problem") throw new Error("\u6587\u4EF6\u5DF2\u4E0D\u662F\u7814\u7A76\u95EE\u9898\u3002");
+    return writeValidationPlan(raw, plan);
+  });
+}
+function writeRecordReasoning(app, expected, reasoning, settings, records, at) {
+  return serializeResearchWrite(app, async () => {
+    checkScope(expected.path, settings.recordDirectories, settings);
+    const fresh = await records();
+    validateResearchParents({ path: expected.path, entryId: expected.id, blockId: expected.blockId }, reasoning.parents ?? [], fresh);
+    return serializeProgressWrite(app, expected.path, async () => {
+      const file = app.vault.getFileByPath(expected.path);
+      if (!file) throw new Error("\u627E\u4E0D\u5230\u539F\u59CB\u8BB0\u5F55\u3002");
+      let entry;
+      await app.vault.process(file, (raw) => {
+        const result = annotateProgressEntry({ path: expected.path, content: raw }, expected, reasoning, { id: globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2), at }, settings.progressHeading);
+        entry = result.entry;
+        return result.content;
+      });
+      if (!entry) throw new Error("\u672A\u80FD\u5B9A\u4F4D\u4FDD\u5B58\u7684\u8BB0\u5F55\u3002");
+      return { path: expected.path, entry };
+    });
+  });
+}
+
+// src/ui/research-context-store.ts
+function researchContextFromFiles(files, settings, projectPath, problemPath) {
+  const scope = resolveDataScope(settings), plans = /* @__PURE__ */ new Map();
+  for (const file of files) if (isPathInDirectories(file.path, scope.problemDirectories)) plans.set(file.path, readValidationPlan(file.content));
+  const project = projectPath ? files.find((file) => file.path === projectPath && parseNote(file).frontmatter.type === "project") : void 0;
+  const snapshot = project ? buildProjectSnapshot(files, project.path, { ...scope, progressHeading: settings.progressHeading, includeArchived: true }) : void 0;
+  return { records: snapshot?.records ?? projectProgressRecords(files, "", problemPath ? [problemPath] : [], { ...scope, progressHeading: settings.progressHeading, allRecords: !problemPath }), plans, snapshot };
+}
+var ResearchContextStore = class {
+  constructor(app, settings, isTemplate) {
+    this.app = app;
+    this.settings = settings;
+    this.isTemplate = isTemplate;
+    __publicField(this, "cache", new ScopedFileCache());
+    __publicField(this, "dirty", /* @__PURE__ */ new Set());
+    __publicField(this, "refs", []);
+    __publicField(this, "disposed", false);
+    __publicField(this, "loading");
+  }
+  roots() {
+    const value = this.settings();
+    return [...value.projectDirectories, ...value.problemDirectories, ...value.recordDirectories];
+  }
+  watch() {
+    if (this.refs.length || this.disposed) return;
+    const changed = (path) => {
+      if (!this.isTemplate(path) && (isPathInDirectories(path, this.roots()) || this.roots().some((root) => root.startsWith(path + "/")))) this.dirty.add(path);
+    };
+    this.refs = [this.app.vault.on("modify", (file) => changed(file.path)), this.app.vault.on("create", (file) => changed(file.path)), this.app.vault.on("delete", (file) => changed(file.path)), this.app.vault.on("rename", (file, old) => {
+      changed(old);
+      changed(file.path);
+    })];
+  }
+  async files() {
+    if (this.disposed) return [];
+    this.watch();
+    if (this.loading) {
+      await this.loading;
+      return this.files();
+    }
+    const paths = this.app.vault.getMarkdownFiles().filter((file) => !this.isTemplate(file.path) && isPathInDirectories(file.path, this.roots()));
+    const forced = new Set(this.dirty);
+    this.dirty.clear();
+    const task = this.cache.load(paths, (file) => this.app.vault.read(file), forced, () => !this.disposed);
+    this.loading = task;
+    try {
+      return await task;
+    } finally {
+      if (this.loading === task) this.loading = void 0;
+    }
+  }
+  async load(projectPath, problemPath) {
+    return researchContextFromFiles(await this.files(), this.settings(), projectPath, problemPath);
+  }
+  invalidate(path) {
+    this.dirty.add(path);
+  }
+  dispose() {
+    this.disposed = true;
+    this.refs.splice(0).forEach((ref) => this.app.vault.offref?.(ref));
+    this.dirty.clear();
+  }
+};
+
+// src/ui/workbench-view.ts
+var VIEW_TYPE_RESEARCH_WORKBENCH = "research-workbench";
+var ResearchWorkbenchView = class extends import_obsidian14.ItemView {
+  constructor(leaf, dataScope = {}, columnStorage = {}) {
+    super(leaf);
+    this.columnStorage = columnStorage;
+    __publicField(this, "dataScope");
+    __publicField(this, "captureDirectories");
+    __publicField(this, "inputFallback");
+    __publicField(this, "columnPreferences");
+    __publicField(this, "templatePaths");
+    __publicField(this, "progressHeading", "Research");
+    __publicField(this, "progressTemplatePath", "");
+    __publicField(this, "panelCleanup");
+    __publicField(this, "researchContext");
+    __publicField(this, "columnController");
+    __publicField(this, "columnRoot");
+    __publicField(this, "snapshot", null);
+    __publicField(this, "cachedFiles", null);
+    __publicField(this, "cachedProjects", []);
+    __publicField(this, "cachedEvents", []);
+    __publicField(this, "inbox", []);
+    __publicField(this, "fileCache", new ScopedFileCache());
+    __publicField(this, "dirtyPaths", /* @__PURE__ */ new Set());
+    __publicField(this, "refreshTask", null);
+    __publicField(this, "refreshPending", false);
+    __publicField(this, "refreshScheduler", null);
+    __publicField(this, "queryRenderTimer");
+    __publicField(this, "closePropertyEditor");
+    __publicField(this, "disposed", false);
+    __publicField(this, "opened", false);
+    __publicField(this, "lifecycleVersion", 0);
+    __publicField(this, "renderPending", false);
+    __publicField(this, "eventDisposers", []);
+    __publicField(this, "workbenchLeaf");
+    __publicField(this, "navigation", true);
+    __publicField(this, "pageHistory", new WorkbenchNavigation());
+    __publicField(this, "projectPath", "");
+    __publicField(this, "state", { ...DEFAULT_WORKBENCH_STATE, projectPath: this.projectPath });
+    this.workbenchLeaf = leaf;
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories);
+    this.inputFallback = dataScope.inputDirectories ?? [];
+    this.dataScope = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
+    this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences);
+    this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
+    this.progressHeading = columnStorage.progressHeading ?? "Research";
+    this.progressTemplatePath = columnStorage.progressTemplatePath ?? "";
+  }
+  getViewType() {
+    return VIEW_TYPE_RESEARCH_WORKBENCH;
+  }
+  getDisplayText() {
+    return "Project Workbench";
+  }
+  getIcon() {
+    return "layout-dashboard";
+  }
+  getState() {
+    return { ...this.location().state, scrollTop: this.contentEl.scrollTop };
+  }
+  async setState(value, result) {
+    const current = this.location();
+    const next = restoreWorkbenchLocation(value, current);
+    if (JSON.stringify(current) === JSON.stringify(next)) {
+      result.history = false;
+      await super.setState(value, result);
+      return;
+    }
+    result.history = this.pageHistory.visit(current, next);
+    const rebuild = next.state.projectPath !== this.projectPath || next.state.includeArchived !== this.state.includeArchived;
+    this.closePropertyEditor?.();
+    if (this.queryRenderTimer !== void 0) clearTimeout(this.queryRenderTimer);
+    this.queryRenderTimer = void 0;
+    this.state = next.state;
+    this.projectPath = next.state.projectPath;
+    if (rebuild) this.rebuildCachedSnapshot();
+    this.renderCurrent();
+    this.contentEl.scrollTop = next.scrollTop;
+    await super.setState(value, result);
+  }
+  location() {
+    return { state: JSON.parse(JSON.stringify(this.state)), scrollTop: this.contentEl.scrollTop };
+  }
+  navigate(patch) {
+    this.navigateTo({ state: { ...this.state, ...patch }, scrollTop: 0 });
+  }
+  navigateTo(location) {
+    if (!location) return;
+    const state = { ...location.state, scrollTop: location.scrollTop };
+    const task = typeof this.workbenchLeaf.setViewState === "function" ? this.workbenchLeaf.setViewState({ type: VIEW_TYPE_RESEARCH_WORKBENCH, state }) : this.setState(state, { history: false });
+    void task.catch((error) => new import_obsidian14.Notice("\u65E0\u6CD5\u5207\u6362\u5DE5\u4F5C\u53F0\u9875\u9762\uFF1A" + String(error)));
+  }
+  async onOpen() {
+    if (this.opened) return;
+    this.opened = true;
+    this.disposed = false;
+    this.lifecycleVersion++;
+    this.refreshScheduler = createRefreshScheduler(() => {
+      if (this.dirtyPaths.size && this.isViewVisible()) void this.refresh();
+    });
+    const changed = (path) => {
+      if (this.disposed) return;
+      if (this.isTemplatePath(path)) return;
+      const directories = allDataDirectories(this.dataScope);
+      if (isPathInDirectories(path, directories) || directories.some((directory) => directory.startsWith(`${path}/`))) {
+        this.dirtyPaths.add(path);
+        this.refreshScheduler?.request();
+      }
+    };
+    this.watch(this.app.vault.on("modify", (file) => {
+      if (file.path.endsWith(".md")) changed(file.path);
+    }), this.app.vault);
+    this.watch(this.app.vault.on("create", (file) => changed(file.path)), this.app.vault);
+    this.watch(this.app.vault.on("delete", (file) => changed(file.path)), this.app.vault);
+    this.watch(this.app.vault.on("rename", (file, oldPath) => {
+      changed(oldPath);
+      changed(file.path);
+    }), this.app.vault);
+    const catchUp = () => {
+      if (this.disposed || this.refreshTask || !this.dirtyPaths.size && !this.renderPending || !this.isViewVisible()) return;
+      void this.refresh();
+    };
+    if (typeof this.app.workspace?.on === "function") {
+      this.watch(this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf === this.workbenchLeaf) catchUp();
+      }), this.app.workspace);
+      this.watch(this.app.workspace.on("layout-change", catchUp), this.app.workspace);
+    }
+    const doc = this.contentEl?.ownerDocument;
+    if (doc) {
+      doc.addEventListener("visibilitychange", catchUp);
+      this.eventDisposers.push(() => doc.removeEventListener("visibilitychange", catchUp));
+    }
+    await this.refresh();
+  }
+  watch(ref, source2) {
+    this.eventDisposers.push(() => source2.offref?.(ref));
+  }
+  isViewVisible() {
+    const element = this.containerEl ?? this.contentEl;
+    if (element?.ownerDocument?.hidden) return false;
+    return typeof element?.isShown === "function" ? element.isShown() : true;
+  }
+  async onClose() {
+    this.onunload();
+  }
+  onunload() {
+    this.disposed = true;
+    this.lifecycleVersion++;
+    this.refreshTask = null;
+    this.refreshPending = false;
+    this.opened = false;
+    this.eventDisposers.splice(0).forEach((dispose) => dispose());
+    this.panelCleanup?.();
+    this.panelCleanup = void 0;
+    this.researchContext?.dispose();
+    this.researchContext = void 0;
+    this.columnController?.dispose();
+    this.columnController = void 0;
+    this.columnRoot = void 0;
+    this.refreshScheduler?.dispose();
+    this.closePropertyEditor?.();
+    if (this.queryRenderTimer !== void 0) clearTimeout(this.queryRenderTimer);
+    this.queryRenderTimer = void 0;
+  }
+  setDataScope(dataScope) {
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories);
+    this.inputFallback = dataScope.inputDirectories ?? [];
+    const next = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
+    const signature = (scope) => JSON.stringify(Object.entries(scope).map(([key, roots]) => [key, [...roots].sort()]));
+    const changed = signature(next) !== signature(this.dataScope);
+    this.dataScope = next;
+    if (changed) void this.refresh();
+  }
+  setColumnPreferences(value) {
+    this.columnPreferences = normalizeColumnPreferences(value);
+    this.columnController?.update(this.columnPreferences);
+  }
+  setTemplatePaths(value) {
+    const next = normalizeTemplatePaths(value);
+    const signature = (paths) => JSON.stringify([...new Set(Object.values(paths).filter((path) => path && isPathInDirectories(path, allDataDirectories(this.dataScope))))].sort());
+    const changed = signature(next) !== signature(this.templatePaths);
+    this.templatePaths = next;
+    if (changed && this.opened && !this.disposed) void this.refresh();
+  }
+  setProgressHeading(value) {
+    if (value === this.progressHeading) return;
+    this.progressHeading = value;
+    this.rebuildCachedSnapshot();
+    this.renderCurrent();
+  }
+  setProgressTemplatePath(path) {
+    if (path === this.progressTemplatePath) return;
+    const changed = [path, this.progressTemplatePath].some((value) => value && isPathInDirectories(value, allDataDirectories(this.dataScope)));
+    this.progressTemplatePath = path;
+    if (changed && this.opened && !this.disposed) void this.refresh();
+  }
+  getProgressContext() {
+    const focused = this.snapshot?.problems.filter((problem) => problem.focus) ?? [];
+    return { projectPath: this.projectPath || void 0, problemPath: focused.length === 1 ? focused[0].path : void 0 };
+  }
+  async refreshProgressRecord(path) {
+    await this.refreshAffected(path);
+  }
+  isTemplatePath(path) {
+    return path === this.progressTemplatePath || Object.values(this.templatePaths).some((templatePath) => templatePath === path);
+  }
+  requireDirectory(key) {
+    const directory = this.dataScope[key][0];
+    const labels = { projectDirectories: "\u9879\u76EE", problemDirectories: "\u95EE\u9898", taskDirectories: "\u4EFB\u52A1", inputDirectories: "\u5F85\u8BA8\u8BBA\u8F93\u5165", recordDirectories: "\u8FDB\u5C55\u8BB0\u5F55" };
+    if (!directory) throw new Error(`\u8BF7\u5148\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u914D\u7F6E${labels[key]}\u76EE\u5F55\u3002`);
+    return directory;
+  }
+  async files(generation = this.lifecycleVersion) {
+    const directories = allDataDirectories(this.dataScope);
+    const files = this.app.vault.getMarkdownFiles().filter((file) => !this.isTemplatePath(file.path) && isPathInDirectories(file.path, directories));
+    const forced = new Set(this.dirtyPaths);
+    this.dirtyPaths.clear();
+    return this.fileCache.load(files, (file) => this.app.vault.read(file), forced, () => !this.disposed && generation === this.lifecycleVersion);
+  }
+  async refresh() {
+    if (this.disposed) return;
+    if (this.refreshTask) {
+      this.refreshPending = true;
+      return this.refreshTask;
+    }
+    const generation = this.lifecycleVersion;
+    const task = this.loadAndRender(generation);
+    this.refreshTask = task;
+    try {
+      await task;
+    } catch (error) {
+      if (!this.disposed && generation === this.lifecycleVersion) new import_obsidian14.Notice(String(error));
+    } finally {
+      if (this.refreshTask === task) {
+        this.refreshTask = null;
+        if (!this.disposed && generation === this.lifecycleVersion && (this.dirtyPaths.size || this.refreshPending)) this.refreshScheduler?.request();
+      }
+    }
+  }
+  async loadAndRender(generation) {
+    do {
+      this.refreshPending = false;
+      const files = await this.files(generation);
+      if (this.disposed || generation !== this.lifecycleVersion) return;
+      this.cachedFiles = files;
+      if (!this.isViewVisible()) {
+        this.renderPending = true;
+        return;
+      }
+      const ready = await primeParsedNotes(files, () => !this.disposed && generation === this.lifecycleVersion && this.isViewVisible());
+      if (!ready) {
+        if (!this.disposed && generation === this.lifecycleVersion) this.renderPending = true;
+        return;
+      }
+      this.rebuildCachedSnapshot();
+      this.render();
+    } while (!this.disposed && generation === this.lifecycleVersion && this.refreshPending);
+  }
+  async refreshAffected(...paths) {
+    paths.forEach((path) => this.dirtyPaths.add(path));
+    await this.refresh();
+  }
+  rebuildCachedSnapshot() {
+    if (!this.cachedFiles) return;
+    this.inbox = buildInboxIndex(this.cachedFiles, { inputDirectories: this.dataScope.inputDirectories, includeArchived: false });
+    this.cachedProjects = buildProjectIndex(this.cachedFiles, { includeArchived: this.state.includeArchived, projectDirectories: this.dataScope.projectDirectories });
+    if (!this.cachedProjects.length) {
+      this.snapshot = null;
+      this.cachedEvents = [];
+      this.projectPath = "";
+      this.state.projectPath = "";
+      this.state.expandedNextSteps = [];
+      return;
+    }
+    if (!this.cachedProjects.some((project) => project.path === this.projectPath)) {
+      this.projectPath = this.cachedProjects[0].path;
+      this.state.expandedNextSteps = [];
+    }
+    this.state.projectPath = this.projectPath;
+    this.snapshot = buildProjectSnapshot(this.cachedFiles, this.projectPath, { includeArchived: this.state.includeArchived, ...this.dataScope, progressHeading: this.progressHeading });
+    this.state.expandedNextSteps = this.state.expandedNextSteps.filter((path) => this.snapshot.problems.some((problem) => problem.path === path));
+    this.cachedEvents = buildTimelineEvents(this.cachedFiles, this.snapshot, { recordDirectories: this.dataScope.recordDirectories });
+  }
+  captureContext(context) {
+    if (context?.problemPath) return { ...context, projectPath: context.projectPath ?? (this.snapshot?.problems.some((problem) => problem.path === context.problemPath) ? this.projectPath : void 0) };
+    if (context) return context;
+    if (this.state.panel === "inbox") {
+      const association = this.state.inboxAssociation;
+      return association?.kind === "project" ? { projectPath: association.path } : association ? this.captureContext({ problemPath: association.path }) : {};
+    }
+    return this.projectPath ? { projectPath: this.projectPath } : {};
+  }
+  candidates() {
+    const files = this.cachedFiles ?? [];
+    return {
+      projects: buildProjectIndex(files, { includeArchived: true, projectDirectories: this.dataScope.projectDirectories }),
+      problems: parseNotes(files.filter((file) => isPathInDirectories(file.path, this.dataScope.problemDirectories))).filter((note) => note.frontmatter.type === "problem").map((note) => ({ path: note.path, title: titleFor(note), archived: note.frontmatter.archived === true || note.frontmatter.status === "archived" })),
+      notes: this.app.vault.getMarkdownFiles().map((file) => ({ path: file.path, title: file.basename }))
+    };
+  }
+  actions() {
+    return {
+      editResearchAnchor: () => void this.editResearchAnchor().catch((error) => new import_obsidian14.Notice(String(error))),
+      editValidationPlan: (path) => void this.editValidationPlan(path).catch((error) => new import_obsidian14.Notice(String(error))),
+      supplementRecord: (record) => void this.supplementRecord(record).catch((error) => new import_obsidian14.Notice(String(error))),
+      continueRecord: (record) => {
+        if (!record.entryId || !record.blockId || !this.columnStorage.recordResearch) return;
+        void this.columnStorage.recordResearch({ projectPath: this.projectPath, problemPath: record.problemPaths?.length === 1 ? record.problemPaths[0] : void 0, initialReasoning: { parents: [{ path: record.path, entryId: record.entryId, blockId: record.blockId, title: record.title }] } }).catch((error) => new import_obsidian14.Notice(String(error)));
+      },
+      setHistoryState: (history) => {
+        this.state.history = history;
+      },
+      goHome: () => this.navigate({ panel: "workspace", query: "", inboxAssociation: null }),
+      goBack: () => this.navigateTo(this.pageHistory.back()),
+      goForward: () => this.navigateTo(this.pageHistory.forward()),
+      selectProject: (path) => this.navigate({ projectPath: path, panel: "workspace", query: "", inboxAssociation: null, expandedNextSteps: path === this.projectPath ? this.state.expandedNextSteps : [], history: path === this.projectPath ? this.state.history : {} }),
+      setNextStepsExpanded: (path, expanded) => {
+        this.state.expandedNextSteps = expanded ? [.../* @__PURE__ */ new Set([...this.state.expandedNextSteps, path])] : this.state.expandedNextSteps.filter((value) => value !== path);
+      },
+      openNextSteps: (problem) => {
+        void this.openNextSteps(problem.path).catch((error) => new import_obsidian14.Notice(String(error)));
+      },
+      selectPanel: (panel) => {
+        if (panel === "inbox") {
+          void this.openGlobalInbox();
+          return;
+        }
+        this.navigate({ panel });
+      },
+      setProblemFilter: (filter) => {
+        this.state.problemFilter = filter;
+        this.renderCurrent();
+      },
+      setQuery: (query) => {
+        this.state.query = query;
+        if (this.queryRenderTimer !== void 0) clearTimeout(this.queryRenderTimer);
+        this.queryRenderTimer = setTimeout(() => {
+          this.queryRenderTimer = void 0;
+          this.renderCurrent();
+        }, 40);
+      },
+      setFilters: (filters) => {
+        const includeArchived = (filters.__includeArchived ?? []).includes("true");
+        this.state.status = filters.status ?? [];
+        this.state.stage = filters.stage ?? [];
+        this.state.researchRole = filters.researchRole ?? [];
+        this.state.sources = filters.sources ?? [];
+        this.state.fullText = (filters.__fullText ?? []).includes("true");
+        if (this.state.includeArchived !== includeArchived) {
+          this.state.includeArchived = includeArchived;
+          this.rebuildCachedSnapshot();
+        }
+        this.renderCurrent();
+      },
+      toggleFullText: (value) => {
+        this.state.fullText = value;
+        this.renderCurrent();
+      },
+      openProjectNote: () => this.navigate({ panel: "project-note" }),
+      openProblem: (problem) => void this.openFile(problem.path),
+      createProject: () => void this.openProjectWizard(),
+      createProblem: () => void this.createProblem(),
+      createTask: () => void this.createTask(),
+      projectContextMenu: (path, event) => this.showProjectContextMenu(path, event),
+      openTask: (path) => void this.openFile(path),
+      editTask: (path) => void this.editTask(path),
+      associateProblem: () => void this.associateProblem(),
+      recordProgress: (context) => {
+        if (!this.columnStorage.recordResearch) {
+          new import_obsidian14.Notice("\u8BB0\u5F55\u8FDB\u5C55\u529F\u80FD\u5C1A\u672A\u521D\u59CB\u5316\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u63D2\u4EF6\u3002");
+          return;
+        }
+        void this.columnStorage.recordResearch(this.captureContext(context)).catch((error) => new import_obsidian14.Notice(String(error)));
+      },
+      recordIdea: (context) => void this.openCapture("new", this.captureContext(context)),
+      addExistingNote: (context) => void this.openCapture("reference", this.captureContext(context)),
+      openGoals: () => this.navigate({ panel: "goals" }),
+      editGoals: () => void this.editGoals(),
+      openRecords: () => this.navigate({ panel: "records" }),
+      openRecord: (record) => void this.openProgressSource(record).catch((error) => new import_obsidian14.Notice(String(error))),
+      openPendingInbox: () => void this.openGlobalInbox(),
+      openInbox: () => this.viewMaterial("project", this.projectPath),
+      archive: (path) => void this.archive(path),
+      edit: (path) => void this.editProblem(path),
+      editProperty: (path, entity, field, anchor) => void this.editInlineProperty(path, entity, field, anchor).catch((error) => new import_obsidian14.Notice(String(error))),
+      toggleFocus: (problem) => void this.toggleFocus(problem.path, problem.focus),
+      openEvent: (event) => void (event.kind === "record" ? this.openProgressSource(event) : this.openFile(event.path)).catch((error) => new import_obsidian14.Notice(String(error))),
+      openPending: (input) => void this.openFile(input.path),
+      transitionPending: (input, status) => void this.transitionPending(input.path, status),
+      openSource: (entry) => this.openSource(entry),
+      editInputAssociations: (entry) => void this.editInputAssociations(entry).catch((error) => new import_obsidian14.Notice(String(error))),
+      viewMaterial: (kind, path) => this.viewMaterial(kind, path),
+      setInboxView: (view) => {
+        this.state.inboxView = view;
+        this.renderCurrent();
+      },
+      setInboxKind: (kind) => {
+        this.state.inboxKind = kind;
+        this.renderCurrent();
+      },
+      clearInboxAssociation: () => this.navigate({ inboxAssociation: null })
+    };
+  }
+  viewMaterial(kind, path) {
+    this.navigate({ panel: "inbox", inboxAssociation: path ? { kind, path } : null, inboxView: "all", query: "" });
+  }
+  renderCurrent() {
+    if (this.cachedFiles && !this.disposed) this.render();
+  }
+  render() {
+    if (!this.isViewVisible()) {
+      this.renderPending = true;
+      return;
+    }
+    this.renderPending = false;
+    let inboxProblemPaths = [];
+    const association = this.state.inboxAssociation;
+    if (association?.kind === "project" && this.cachedFiles && this.cachedProjects.some((project) => project.path === association.path)) inboxProblemPaths = buildProjectSnapshot(this.cachedFiles, association.path, { includeArchived: true, ...this.dataScope }).problems.map((problem) => problem.path);
+    const active = this.contentEl.ownerDocument.activeElement;
+    const composing = active && this.contentEl.contains(active) && active.matches('input.rw-search[data-composing="true"]');
+    if (!composing) {
+      this.panelCleanup?.();
+      this.panelCleanup = void 0;
+      this.columnController?.dispose();
+      this.columnController = void 0;
+      this.columnRoot = void 0;
+    }
+    const root = renderWorkbench(this.contentEl, { registerPanelCleanup: (dispose) => {
+      this.panelCleanup = dispose;
+    }, state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0, navigation: { canGoBack: this.pageHistory.canGoBack, canGoForward: this.pageHistory.canGoForward } }, this.actions());
+    if (root !== this.columnRoot) {
+      this.columnRoot = root;
+      this.columnController = attachColumnLayout(root, this.columnPreferences, (value) => {
+        this.columnPreferences = value;
+        void Promise.resolve().then(() => this.columnStorage.save?.(value)).catch((error) => new import_obsidian14.Notice("\u65E0\u6CD5\u4FDD\u5B58\u680F\u5E03\u5C40\uFF1A" + String(error)));
+      });
+    }
+  }
+  async openCapture(mode, context = {}) {
+    const directories = () => ({
+      paper: captureDestinations("paper", this.captureDirectories, this.inputFallback),
+      idea: captureDestinations("idea", this.captureDirectories, this.inputFallback),
+      note: captureDestinations("note", this.captureDirectories, this.inputFallback)
+    });
+    new InboxCaptureModal(this.app, { mode, kind: mode === "new" ? "idea" : "note", context, directories, candidates: this.candidates(), submit: async (input) => {
+      if (!CAPTURE_KINDS.includes(input.kind)) throw new Error("\u8BF7\u9009\u62E9\u6709\u6548\u7684\u8D44\u6599\u7C7B\u578B\u3002");
+      if (!input.directory || !directories()[input.kind].includes(input.directory)) throw new Error("\u4FDD\u5B58\u76EE\u5F55\u914D\u7F6E\u5DF2\u53D8\u66F4\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u8BE5\u7C7B\u578B\u7684\u4FDD\u5B58\u76EE\u5F55\u3002");
+      const path = await createInboxEntry(this.app, input, input.directory, this.templatePaths);
+      await this.refreshAffected(path);
+    } }).open();
+  }
+  async editInlineProperty(path, entity, field, anchor) {
+    const file = this.app.vault.getFileByPath(path);
+    if (!file) throw new Error("\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u3002");
+    const raw = await this.app.vault.read(file);
+    if (!anchor.isConnected || this.disposed) return;
+    const fm = parseNote({ path, content: raw }).frontmatter;
+    const expectedHash = sha256(raw);
+    const value = field === "tags" ? stringLinks(fm.tags) : typeof fm[field] === "string" ? fm[field] : "";
+    this.closePropertyEditor = openPropertyEditor(anchor, {
+      label: field === "status" ? entity === "problem" ? "\u95EE\u9898\u72B6\u6001" : "\u9879\u76EE\u72B6\u6001" : PROPERTY_LABELS[field],
+      mode: field === "tags" ? "tags" : field === "current_gate" || field === "next_milestone" ? "text" : "single",
+      value,
+      choices: getPropertySuggestions((this.cachedFiles ?? []).filter((item) => isPathInDirectories(item.path, entity === "project" ? this.dataScope.projectDirectories : this.dataScope.problemDirectories)), entity, field),
+      onSave: async (value2) => {
+        await saveInlineProperty(this.app, path, expectedHash, field, value2);
+        await this.refreshAffected(path);
+      }
+    });
+  }
+  async editInputAssociations(entry) {
+    const file = this.app.vault.getFileByPath(entry.path);
+    if (!file) throw new Error("\u8D44\u6599\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\u3002");
+    const raw = await this.app.vault.read(file);
+    const current = buildInboxIndex([{ path: entry.path, content: raw }], { includeArchived: true })[0];
+    if (!current) throw new Error("\u8D44\u6599\u8BB0\u5F55\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u3002");
+    const expectedHash = sha256(raw);
+    const candidates = this.candidates();
+    new InboxAssociationsModal(this.app, current, candidates, async (links2) => {
+      await updateInboxAssociations(this.app, entry.path, expectedHash, links2);
+      await this.refreshAffected(entry.path);
+    }, { onClose: () => this.renderCurrent() }).open();
+  }
+  openSource(entry) {
+    const value = entry.sourceValue?.trim();
+    if (!value) return;
+    if (/^https?:\/\//i.test(value)) {
+      window.open(value, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const path = resolveAssociationPath(value, this.app.vault.getMarkdownFiles());
+    if (path) void this.openFile(path);
+    else new import_obsidian14.Notice("\u65E0\u6CD5\u627E\u5230\u5173\u8054\u7684\u6765\u6E90\u7B14\u8BB0\u3002");
+  }
+  async openProgressSource(record) {
+    const file = this.app.vault.getFileByPath(record.path);
+    if (!file) throw new Error("\u8BB0\u5F55\u539F\u6587\u5DF2\u4E0D\u5B58\u5728\u3002");
+    const raw = await this.app.vault.read(file);
+    const entries = parseProgressEntries({ path: file.path, content: raw }, this.progressHeading);
+    const entry = findProgressEntry(entries, { id: record.entryId, heading: record.heading, group: record.recordGroup, body: record.body, line: record.line });
+    if (!entry) throw new Error("\u8BB0\u5F55\u5DF2\u79FB\u52A8\u6216\u5220\u9664\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
+    await this.app.workspace.getLeaf("tab").openFile(file, { eState: { line: entry.line } });
+  }
+  researchSettings() {
+    return { ...DEFAULT_SETTINGS, ...this.dataScope, templatePaths: this.templatePaths, captureDirectories: this.captureDirectories, progressHeading: this.progressHeading };
+  }
+  getResearchRecords(projectPath, problemPath) {
+    if (!this.cachedFiles || this.dirtyPaths.size || this.refreshTask || this.disposed) return void 0;
+    if (projectPath === this.projectPath && this.snapshot) return this.snapshot.records;
+    return researchContextFromFiles(this.cachedFiles, this.researchSettings(), projectPath, problemPath).records;
+  }
+  contextStore() {
+    return this.researchContext ?? (this.researchContext = new ResearchContextStore(this.app, () => this.researchSettings(), (path) => this.isTemplatePath(path)));
+  }
+  async refreshResearch(path) {
+    this.researchContext?.invalidate(path);
+    try {
+      await this.refreshAffected(path);
+    } catch {
+      new import_obsidian14.Notice("\u5DF2\u4FDD\u5B58\uFF1B\u5DE5\u4F5C\u53F0\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u67E5\u770B\u3002");
+    }
+  }
+  async editResearchAnchor() {
+    const path = this.projectPath, file = this.app.vault.getFileByPath(path);
+    if (!file) throw new Error("\u9879\u76EE\u539F\u6587\u5DF2\u4E0D\u5B58\u5728\u3002");
+    const raw = await this.app.vault.read(file), fields = parseNote({ path, content: raw }).frontmatter;
+    if (this.disposed) return;
+    new ResearchAnchorModal(this.app, { research_question: typeof fields.research_question === "string" ? fields.research_question : "", paper_claim: typeof fields.paper_claim === "string" ? fields.paper_claim : "" }, async (patch) => {
+      await writeResearchAnchor(this.app, path, sha256(raw), patch, this.researchSettings());
+      await this.refreshResearch(path);
+    }).open();
+  }
+  async editValidationPlan(path) {
+    const file = this.app.vault.getFileByPath(path);
+    if (!file) throw new Error("\u95EE\u9898\u539F\u6587\u5DF2\u4E0D\u5B58\u5728\u3002");
+    const raw = await this.app.vault.read(file);
+    if (this.disposed) return;
+    new ValidationPlanModal(this.app, readValidationPlan(raw), async (plan) => {
+      await writeProblemPlan(this.app, path, sha256(raw), plan, this.researchSettings());
+      await this.refreshResearch(path);
+    }).open();
+  }
+  async supplementRecord(record) {
+    const file = this.app.vault.getFileByPath(record.path);
+    if (!file) throw new Error("\u8BB0\u5F55\u539F\u6587\u5DF2\u4E0D\u5B58\u5728\u3002");
+    const raw = await this.app.vault.read(file);
+    const entry = findProgressEntry(parseProgressEntries({ path: record.path, content: raw }, this.progressHeading), { id: record.entryId, heading: record.heading, group: record.recordGroup, body: record.body }, true);
+    if (!entry) throw new Error("\u8BB0\u5F55\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u540E\u91CD\u8BD5\u3002");
+    if (this.disposed) return;
+    const current = { ...record, body: entry.body, reasoning: entry.reasoning, date: entry.date, time: entry.time };
+    new ResearchReasoningModal(this.app, current, async () => (await this.contextStore().load(this.projectPath)).records.filter((value) => !(value.path === record.path && value.entryId === entry.id)), async (reasoning) => {
+      const result = await writeRecordReasoning(this.app, entry, reasoning, this.researchSettings(), async () => (await this.contextStore().load()).records, (/* @__PURE__ */ new Date()).toISOString());
+      if (this.state.history) this.state.history.selectedKey = result.path + "#" + result.entry.blockId;
+      await this.refreshResearch(result.path);
+    }).open();
+  }
+  async openNextSteps(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian14.TFile)) throw new Error("\u95EE\u9898\u539F\u6587\u5DF2\u4E0D\u5B58\u5728\u3002");
+    const raw = await this.app.vault.read(file);
+    const section = readNextSteps(parseNote({ path, content: raw }));
+    const leaf = this.app.workspace.getLeaf("tab");
+    if (section.line === void 0) await leaf.openFile(file);
+    else await leaf.openFile(file, { eState: { line: section.line } });
+  }
+  async openFile(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (file instanceof import_obsidian14.TFile) await this.app.workspace.getLeaf("tab").openFile(file);
+  }
+  async toggleFocus(problemPath, currentlyFocused) {
+    const projectPath = this.projectPath;
+    const project = this.app.vault.getAbstractFileByPath(projectPath);
+    if (!(project instanceof import_obsidian14.TFile)) return;
+    try {
+      const raw = await this.app.vault.read(project);
+      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw), this.cachedFiles ?? []);
+      await this.refreshAffected(projectPath);
+    } catch (error) {
+      new import_obsidian14.Notice(String(error));
+    }
+  }
+  async archive(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian14.TFile)) return;
+    try {
+      await archiveEntity(this.app, path, sha256(await this.app.vault.read(file)));
+      await this.refresh();
+    } catch (error) {
+      new import_obsidian14.Notice(String(error));
+    }
+  }
+  showProjectContextMenu(path, event) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian14.TFile)) return;
+    const menu = new import_obsidian14.Menu();
+    menu.addItem((item) => item.setTitle("\u6253\u5F00\u9879\u76EE\u7B14\u8BB0").setIcon("file-text").onClick(() => void this.openFile(path)));
+    menu.addItem((item) => item.setTitle("\u5F52\u6863\u9879\u76EE").setIcon("archive").onClick(async () => {
+      try {
+        await archiveEntity(this.app, path, sha256(await this.app.vault.read(file)));
+        await this.refresh();
+      } catch (error) {
+        new import_obsidian14.Notice(String(error));
+      }
+    }));
+    menu.addItem((item) => item.setTitle("\u5220\u9664\u9879\u76EE").setIcon("trash-2").setWarning(true).onClick(() => void this.confirmDeleteProject(file)));
+    menu.showAtMouseEvent(event);
+  }
+  async confirmDeleteProject(file) {
+    const modal = new import_obsidian14.ConfirmationModal(this.app);
+    modal.setContent(`\u786E\u5B9A\u5220\u9664\u9879\u76EE\u201C${file.basename}\u201D\u5417\uFF1F
+
+\u53EA\u5220\u9664\u9879\u76EE\u6587\u4EF6\uFF0C\u4E0D\u5220\u9664\u5173\u8054\u7684\u95EE\u9898\u3001\u4EFB\u52A1\u6216\u8D44\u6599\u3002`);
+    modal.addButton((button) => button.setButtonText("\u5220\u9664\u9879\u76EE").setWarning().onClick(async () => {
+      try {
+        await this.app.vault.adapter.remove(file.path);
+        await this.refresh();
+      } catch (error) {
+        new import_obsidian14.Notice(String(error));
+      }
+    }));
+    modal.addCancelButton("\u53D6\u6D88");
+    modal.open();
+  }
+  async editProblem(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian14.TFile)) return;
+    try {
+      const raw = await this.app.vault.read(file);
+      if (this.disposed) return;
+      const fm = parseNote({ path, content: raw }).frontmatter;
+      const expectedHash = sha256(raw);
+      const initial = { status: String(fm.status ?? ""), stage: String(fm.stage ?? ""), researchRole: String(fm.research_role ?? "") };
+      new EditProblemModal(this.app, initial, async (result) => {
+        const patch = {};
+        for (const [key, field] of [["status", "status"], ["stage", "stage"], ["researchRole", "research_role"]]) {
+          if (result[key] !== initial[key].trim()) patch[field] = result[key];
+        }
+        if (!Object.keys(patch).length) return;
+        await writeFrontmatterWithExpectedHash(this.app, path, expectedHash, (frontmatter) => Object.assign(frontmatter, patch));
+        await this.refreshAffected(path);
+      }, { status: getPropertySuggestions(this.cachedFiles ?? [], "problem", "status"), stage: getPropertySuggestions(this.cachedFiles ?? [], "problem", "stage") }).open();
+    } catch (error) {
+      new import_obsidian14.Notice(String(error));
+    }
+  }
+  async editGoals() {
+    if (!this.snapshot) return;
+    const file = this.app.vault.getAbstractFileByPath(this.projectPath);
+    if (!(file instanceof import_obsidian14.TFile)) return;
+    new EditGoalsModal(this.app, { currentGate: this.snapshot.project.currentGate ?? "", nextMilestone: this.snapshot.project.nextMilestone ?? "" }, async (result) => {
+      try {
+        await writeFrontmatterWithExpectedHash(this.app, this.projectPath, sha256(await this.app.vault.read(file)), (frontmatter) => {
+          frontmatter.current_gate = result.currentGate;
+          frontmatter.next_milestone = result.nextMilestone;
+        });
+        await this.refresh();
+      } catch (error) {
+        new import_obsidian14.Notice(String(error));
+      }
+    }).open();
+  }
+  async editTask(path) {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof import_obsidian14.TFile)) return;
+    const cache3 = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+    new EditTaskModal(this.app, { status: String(cache3.status ?? "open"), priority: String(cache3.priority ?? ""), due: String(cache3.due ?? "") }, async (result) => {
+      try {
+        await updateTask(this.app, path, result, sha256(await this.app.vault.read(file)));
+        await this.refresh();
+      } catch (error) {
+        new import_obsidian14.Notice(String(error));
+      }
+    }).open();
+  }
+  async associateProblem() {
+    const files = this.cachedFiles ?? [];
+    const current = new Set(this.snapshot?.problems.map((problem) => problem.path) ?? []);
+    const candidates = getUnassociatedProblemCandidates(files, current, this.dataScope.problemDirectories);
+    const projectPath = this.projectPath;
+    new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => {
+      const project = this.app.vault.getAbstractFileByPath(projectPath);
+      if (!(project instanceof import_obsidian14.TFile)) throw new Error("\u9879\u76EE\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\u3002");
+      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)), focusFiles: this.cachedFiles ?? [] });
+      await this.refreshAffected(projectPath);
+    }).open();
+  }
+  async openProjectWizard() {
+    try {
+      this.requireDirectory("projectDirectories");
+      this.requireDirectory("problemDirectories");
+    } catch (error) {
+      new import_obsidian14.Notice(String(error));
+      return;
+    }
+    new ProjectWizard(this.app, async (result) => {
+      const created = await createProjectBundle(this.app, result, this.dataScope, this.templatePaths);
+      this.projectPath = created.projectPath;
+      this.state.projectPath = created.projectPath;
+      await this.refresh();
+      await this.openFile(created.problemPath);
+    }).open();
+  }
+  async createProblem() {
+    try {
+      this.requireDirectory("problemDirectories");
+    } catch (error) {
+      new import_obsidian14.Notice(String(error));
+      return;
+    }
+    new ProblemModal(this.app, async (result) => {
+      if (!this.snapshot) return;
+      const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: "inbox", stage: "inbox", researchRole: "mainline", focus: false }, this.dataScope, this.templatePaths, this.cachedFiles ?? []);
+      await this.refresh();
+      await this.openFile(path);
+    }).open();
+  }
+  async createTask() {
+    let directory;
+    try {
+      directory = this.requireDirectory("taskDirectories");
+    } catch (error) {
+      new import_obsidian14.Notice(String(error));
+      return;
+    }
+    new TaskModal(this.app, async (title) => {
+      await createTaskEntry(this.app, { title, project: this.snapshot?.project.title ?? "Project", projectPath: this.projectPath }, directory, this.templatePaths);
+      await this.refresh();
+    }).open();
+  }
+  async openGlobalInbox() {
+    this.navigate({ panel: "inbox", inboxAssociation: null, inboxView: "pending", inboxKind: "all", query: "" });
+  }
+  async captureExistingNote() {
+    await this.openCapture("reference", {});
+  }
+  async createPending() {
+    await this.openCapture("new", {});
+  }
+  async transitionPending(path, status) {
+    const file = this.app.vault.getFileByPath(path);
+    if (!file) return;
+    try {
+      const raw = await this.app.vault.read(file);
+      await changeInboxState(this.app, path, sha256(raw), status);
+      await this.refreshAffected(path);
+    } catch (error) {
+      new import_obsidian14.Notice(String(error));
+      this.renderCurrent();
+    }
+  }
+};
+
+// src/ui/settings.ts
+var import_obsidian15 = require("obsidian");
+var ResearchWorkbenchSettingTab = class extends import_obsidian15.PluginSettingTab {
+  constructor(app, plugin) {
+    super(app, plugin);
+    __publicField(this, "workbenchPlugin");
+    this.workbenchPlugin = plugin;
+  }
+  display() {
+    const plugin = this.workbenchPlugin;
+    this.containerEl.empty();
+    new import_obsidian15.Setting(this.containerEl).setName("Appearance").setHeading();
+    new import_obsidian15.Setting(this.containerEl).setName("\u4FE1\u606F\u5BC6\u5EA6").addDropdown((dropdown) => dropdown.addOptions({ comfortable: "\u8212\u9002", standard: "\u6807\u51C6", compact: "\u7D27\u51D1" }).setValue(plugin.settings.density).onChange(async (value) => {
+      await plugin.saveSettings({ density: value });
+    }));
+    new import_obsidian15.Setting(this.containerEl).setName("\u5F3A\u8C03\u8272").addDropdown((dropdown) => dropdown.addOptions({ theme: "\u8DDF\u968F Obsidian", indigo: "\u975B\u7D2B" }).setValue(plugin.settings.accentMode).onChange(async (value) => {
+      await plugin.saveSettings({ accentMode: value });
+    }));
+    new import_obsidian15.Setting(this.containerEl).setName("\u6807\u7B7E\u663E\u793A").addDropdown((dropdown) => dropdown.addOptions({ full: "\u5B8C\u6574", compact: "\u7D27\u51D1", icon: "\u53EA\u663E\u793A\u56FE\u6807" }).setValue(plugin.settings.tagMode).onChange(async (value) => {
+      await plugin.saveSettings({ tagMode: value });
+    }));
+    new import_obsidian15.Setting(this.containerEl).setName("\u56FE\u6807\u98CE\u683C").addDropdown((dropdown) => dropdown.addOptions({ linear: "\u7EBF\u6027", solid: "\u5B9E\u5FC3" }).setValue(plugin.settings.iconStyle).onChange(async (value) => {
+      await plugin.saveSettings({ iconStyle: value });
+    }));
+    new import_obsidian15.Setting(this.containerEl).setName("Templates").setHeading();
+    const templateSetting = (name, key) => {
+      new import_obsidian15.Setting(this.containerEl).setName(name).setDesc("Vault \u5185\u76F8\u5BF9 Markdown \u8DEF\u5F84\uFF1B\u7559\u7A7A\u4F7F\u7528\u5185\u7F6E\u6A21\u677F\u3002").addText((text) => {
+        text.inputEl.setAttribute("aria-label", name);
+        text.setValue(plugin.settings.templatePaths[key]).onChange(async (value) => {
+          await plugin.saveSettings({ templatePaths: { [key]: normalizeTemplatePaths({ [key]: value })[key] } });
+        });
+      });
+    };
+    templateSetting("\u9879\u76EE\u6A21\u677F", "project");
+    templateSetting("\u95EE\u9898\u6A21\u677F", "problem");
+    templateSetting("\u4EFB\u52A1\u6A21\u677F", "task");
+    templateSetting("\u8BBA\u6587\u6A21\u677F", "paper");
+    templateSetting("\u60F3\u6CD5\u6A21\u677F", "idea");
+    templateSetting("\u7B14\u8BB0\u6A21\u677F", "note");
+    new import_obsidian15.Setting(this.containerEl).setName("Data scope").setHeading();
+    const scopeKeys = ["projectDirectories", "problemDirectories", "taskDirectories", "inputDirectories", "recordDirectories"];
+    const capture = normalizeCaptureDirectories(plugin.settings.captureDirectories);
+    const drafts = /* @__PURE__ */ new Map();
+    const controls = [];
+    const directorySetting = (name, description, key, initial) => {
+      const draft = { name, value: initial.join(", ") };
+      drafts.set(key, draft);
+      new import_obsidian15.Setting(this.containerEl).setName(name).setDesc(description).addText((text) => {
+        text.inputEl.setAttribute("aria-label", name);
+        controls.push(text.inputEl);
+        text.setValue(draft.value).onChange((value) => {
+          draft.value = value;
+        });
+      });
+    };
+    directorySetting("\u9879\u76EE\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u548C\u76D1\u542C\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u9879\u76EE Markdown\u3002\u8DEF\u5F84\u76F8\u5BF9 Vault \u6839\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\u3002", "projectDirectories", plugin.settings.projectDirectories);
+    directorySetting("\u95EE\u9898\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u95EE\u9898\u3002", "problemDirectories", plugin.settings.problemDirectories);
+    directorySetting("\u4EFB\u52A1\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u4EFB\u52A1\u3002", "taskDirectories", plugin.settings.taskDirectories);
+    directorySetting("\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55", "\u8D44\u6599\u7C7B\u578B\u672A\u5355\u72EC\u914D\u7F6E\u65F6\u4F7F\u7528\u8FD9\u4E9B\u76EE\u5F55\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\u3002", "inputDirectories", plugin.settings.inputDirectories);
+    directorySetting("\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55", "\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u7814\u7A76\u8FDB\u5C55\uFF0C\u5E76\u9650\u5236\u65E5\u8BB0\u5199\u5165\u8303\u56F4\uFF1B\u65E5\u8BB0\u76EE\u5F55\u3001\u65E5\u671F\u683C\u5F0F\u548C\u6A21\u677F\u6CBF\u7528 Daily Notes \u8BBE\u7F6E\u3002", "recordDirectories", plugin.settings.recordDirectories);
+    let progressHeading = plugin.settings.progressHeading;
+    new import_obsidian15.Setting(this.containerEl).setName("\u7814\u7A76\u8BB0\u5F55\u5C0F\u8282\u6807\u9898").setDesc("\u9ED8\u8BA4 Research\uFF0C\u517C\u5BB9\u65E2\u6709\u7814\u7A76\u8BB0\u5F55\u6807\u9898\uFF1B\u4FEE\u6539\u540E\u70B9\u51FB\u4E0B\u65B9\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E\u3002").addText((text) => {
+      text.inputEl.setAttribute("aria-label", "\u7814\u7A76\u8BB0\u5F55\u5C0F\u8282\u6807\u9898");
+      controls.push(text.inputEl);
+      text.setValue(progressHeading).onChange((value) => {
+        progressHeading = value;
+      });
+    });
+    new import_obsidian15.Setting(this.containerEl).setName("\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55").setHeading();
+    for (const [kind, name] of [["paper", "\u8BBA\u6587\u4FDD\u5B58\u76EE\u5F55"], ["idea", "\u60F3\u6CD5\u4FDD\u5B58\u76EE\u5F55"], ["note", "\u7B14\u8BB0\u4FDD\u5B58\u76EE\u5F55"]]) {
+      directorySetting(name, "\u8BFB\u53D6\u3001\u76D1\u542C\u5E76\u7EDF\u8BA1\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u8D44\u6599\u3002\u586B\u5199 Vault \u6839\u76EE\u5F55\u4E0B\u5DF2\u5B58\u5728\u7684\u76F8\u5BF9\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\uFF0C\u5F55\u5165\u65F6\u53EF\u5207\u6362\u3002\u7559\u7A7A\u6CBF\u7528\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u3002", kind, capture[kind]);
+    }
+    const error = this.containerEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
+    const message = this.containerEl.createDiv();
+    message.setAttribute("role", "status");
+    let saving = false;
+    new import_obsidian15.Setting(this.containerEl).setName("\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E").setDesc("\u7EDF\u4E00\u4FDD\u5B58\u4EE5\u4E0A\u76EE\u5F55\u914D\u7F6E\u5E76\u66F4\u65B0\u5DE5\u4F5C\u53F0\u3002").addButton((button) => button.setButtonText("\u5E94\u7528\u76EE\u5F55\u8BBE\u7F6E").setCta().onClick(async () => {
+      if (saving) return;
+      error.setText("");
+      message.setText("");
+      if (!progressHeading.trim() || /[\r\n#]/.test(progressHeading)) {
+        error.setText("\u7814\u7A76\u8BB0\u5F55\u5C0F\u8282\u6807\u9898\u8BF7\u8F93\u5165\u5355\u884C\u6587\u5B57\uFF0C\u4E0D\u5305\u542B #\u3002");
+        return;
+      }
+      const parsed = /* @__PURE__ */ new Map();
+      for (const [key, draft] of drafts) {
+        try {
+          parsed.set(key, parseDirectoryDraft(draft.value));
+        } catch (reason) {
+          error.setText(`${draft.name}\uFF1A${reason instanceof Error ? reason.message : String(reason)}`);
+          return;
+        }
+      }
+      saving = true;
+      button.setDisabled(true);
+      controls.forEach((control) => {
+        control.disabled = true;
+      });
+      const patch = { progressHeading: progressHeading.trim(), captureDirectories: { paper: parsed.get("paper"), idea: parsed.get("idea"), note: parsed.get("note") } };
+      scopeKeys.forEach((key) => {
+        patch[key] = parsed.get(key);
+      });
+      try {
+        await plugin.saveSettings(patch);
+        message.setText("\u76EE\u5F55\u8BBE\u7F6E\u5DF2\u5E94\u7528\u3002");
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        saving = false;
+        button.setDisabled(false);
+        controls.forEach((control) => {
+          control.disabled = false;
+        });
+      }
+    }));
+  }
+};
+
+// src/ui/progress-controller.ts
+var import_obsidian17 = require("obsidian");
+
+// src/ui/modals/progress-capture-modal.ts
+var import_obsidian16 = require("obsidian");
+var ProgressCaptureModal = class extends import_obsidian16.Modal {
+  constructor(app, options) {
+    super(app);
+    this.options = options;
+    __publicField(this, "saving", false);
+    __publicField(this, "committed", false);
+    __publicField(this, "reasoning");
+  }
+  close() {
+    if (!this.saving) super.close();
+  }
+  focusBody() {
+    this.contentEl.querySelector("[name=body]")?.focus();
+  }
+  onOpen() {
+    this.contentEl.addClass("rw-modal-form", "rw-progress-modal");
+    this.titleEl.setText("\u8BB0\u5F55\u7814\u7A76\u8FDB\u5C55");
+    const target = this.contentEl.createEl("p", { cls: "rw-form-description rw-progress-destination" });
+    target.setAttribute("aria-live", "polite");
+    target.setText(this.options.destination());
+    const title = createModalField(this.contentEl, { key: "progressTitle", control: "input", value: this.options.initial.title }).input;
+    title.name = "title";
+    const body = createModalField(this.contentEl, { key: "progressBody", control: "textarea", value: this.options.initial.body, required: true }).input;
+    body.name = "body";
+    body.rows = 10;
+    const extras = this.contentEl.createDiv({ cls: "rw-editor-actions" });
+    for (const label of ["Questions", "Next Steps"]) {
+      const add = extras.createEl("button", { text: "+ " + label, type: "button" });
+      add.onclick = () => {
+        const next = insertOptionalProgressSection(body.value, label);
+        body.value = next.body;
+        body.focus();
+        body.setSelectionRange(next.cursor, next.cursor);
+      };
+    }
+    const project = createModalField(this.contentEl, { key: "progressProject", control: "select" }).input;
+    project.name = "project";
+    const problem = createModalField(this.contentEl, { key: "progressProblem", control: "select" }).input;
+    problem.name = "problem";
+    const populate = (select, choices, value, empty) => {
+      select.empty();
+      select.createEl("option", { value: "", text: empty });
+      choices.forEach((choice) => select.createEl("option", { value: choice.path, text: choice.title }));
+      if (value && !choices.some((choice) => choice.path === value)) select.createEl("option", { value, text: value + "\uFF08\u5F53\u524D\u4E0D\u53EF\u7528\uFF09" });
+      select.value = value;
+    };
+    let initialized = false;
+    const refresh = () => {
+      const projectValue = initialized ? project.value : this.options.initial.projectPath || "";
+      const problemValue = initialized ? problem.value : this.options.initial.problemPath || "";
+      const choices = this.options.candidates();
+      populate(project, choices.projects, projectValue, "\u4E0D\u5173\u8054\u9879\u76EE");
+      populate(problem, choices.problems, problemValue, "\u4E0D\u5173\u8054\u95EE\u9898");
+      target.setText(this.options.destination());
+      initialized = true;
+    };
+    refresh();
+    this.reasoning = createReasoningFields(this.contentEl, { initial: this.options.initial.reasoning, collapsed: true, inheritPlan: true, loadParents: () => this.options.loadParents?.(project.value || void 0, problem.value || void 0) ?? Promise.resolve([]) });
+    project.onchange = problem.onchange = () => this.reasoning?.refreshParents();
+    const error = this.contentEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
+    const actions = this.contentEl.createDiv({ cls: "modal-button-container" });
+    const cancel = actions.createEl("button", { text: "\u53D6\u6D88", type: "button" });
+    cancel.dataset.action = "cancel";
+    cancel.onclick = () => this.close();
+    const save2 = actions.createEl("button", { cls: "mod-cta", text: "\u4FDD\u5B58\u5230\u65E5\u8BB0", type: "button" });
+    save2.dataset.action = "save";
+    const submit = async () => {
+      if (this.saving) return;
+      error.setText("");
+      const cleanedBody = cleanOptionalProgressSections(body.value);
+      if (!cleanedBody.trim()) {
+        error.setText("\u8BF7\u586B\u5199\u8FDB\u5C55\u6B63\u6587\u3002");
+        body.focus();
+        return;
+      }
+      this.saving = true;
+      const controls = Array.from(this.contentEl.querySelectorAll("input,textarea,select,button"));
+      controls.forEach((control) => {
+        control.disabled = true;
+      });
+      this.reasoning?.setDisabled(true);
+      try {
+        const result = await this.options.submit({ title: title.value.trim(), body: cleanedBody, projectPath: project.value || void 0, problemPath: problem.value || void 0, reasoning: this.reasoning?.getValue(), inheritPlan: this.reasoning?.inheritPlan() });
+        this.committed = true;
+        this.saving = false;
+        this.close();
+        this.options.saved(result);
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+        refresh();
+      } finally {
+        this.saving = false;
+        controls.forEach((control) => {
+          control.disabled = false;
+        });
+        this.reasoning?.setDisabled(false);
+      }
+    };
+    save2.onclick = () => void submit();
+    this.contentEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+        event.preventDefault();
+        void submit();
+      }
+    });
+    body.focus();
+  }
+  onClose() {
+    this.reasoning?.dispose();
+    this.contentEl.empty();
+    if (!this.committed) this.options.cancelled();
+  }
+};
 
 // src/ui/progress-controller.ts
 var asMessage = (value) => value instanceof Error ? value.message : String(value);
@@ -10290,16 +11319,19 @@ function sourceLink(reference) {
 }
 var ProgressController = class {
   constructor(app, settings, afterSave, clock = () => /* @__PURE__ */ new Date(), templateChanged = () => {
-  }) {
+  }, cachedRecords = () => void 0) {
     this.app = app;
     this.settings = settings;
     this.afterSave = afterSave;
     this.clock = clock;
     this.templateChanged = templateChanged;
+    this.cachedRecords = cachedRecords;
     __publicField(this, "pending");
     __publicField(this, "modal");
     __publicField(this, "disposed", false);
     __publicField(this, "templatePath", "");
+    __publicField(this, "researchContext");
+    this.researchContext = new ResearchContextStore(app, settings, (path) => this.isTemplate(path));
   }
   async initialize() {
     try {
@@ -10381,7 +11413,7 @@ var ProgressController = class {
       const link = sourceLink({ path: source2.path, title: source2.basename });
       if (!body.includes(link)) body = body + "\n\n\u76F8\u5173\u6750\u6599\uFF1A" + link;
     }
-    return { title: "", body, projectPath, problemPath };
+    return { title: "", body, projectPath, problemPath, reasoning: options.initialReasoning };
   }
   recordResearch(options = {}) {
     if (this.pending) {
@@ -10412,6 +11444,7 @@ var ProgressController = class {
     if (this.disposed) return null;
     return new Promise((resolve) => {
       this.modal = new ProgressCaptureModal(this.app, {
+        loadParents: async (project, problem) => this.cachedRecords(project, problem) ?? (await this.researchContext.load(project, problem)).records,
         initial,
         candidates: () => this.candidates(),
         destination: () => plan ? "\u4FDD\u5B58\u5230\uFF1A" + plan.path + " \xB7 " + plan.time : configurationError,
@@ -10431,12 +11464,24 @@ var ProgressController = class {
             return selected;
           };
           const project = reference(input.projectPath, choices.projects, "\u5173\u8054\u9879\u76EE"), problem = reference(input.problemPath, choices.problems, "\u5173\u8054\u95EE\u9898");
-          const result = await saveProgressRecord(this.app, current, { id, date: current.date, time: current.time, title: input.title, body: input.body, project, problem }, [...choices.projects, ...choices.problems]);
+          const result = await serializeResearchWrite(this.app, async () => {
+            let inherited = {};
+            if (input.inheritPlan && problem) {
+              const file = this.app.vault.getFileByPath(problem.path);
+              if (!file) throw new Error("\u5173\u8054\u95EE\u9898\u5DF2\u4E0D\u5B58\u5728\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u3002");
+              inherited = readValidationPlan(await this.app.vault.read(file));
+            }
+            const reasoning = normalizeReasoning({ ...inherited, ...normalizeReasoning(input.reasoning) });
+            if (reasoning.parents?.length) validateResearchParents(void 0, reasoning.parents, (await this.researchContext.load()).records);
+            const result2 = await saveProgressRecord(this.app, current, { id, date: current.date, time: current.time, title: input.title, body: input.body, project, problem, reasoning, reasoningOrigin: "capture", planSource: Object.keys(inherited).length ? problem?.path : void 0 }, [...choices.projects, ...choices.problems]);
+            this.researchContext.invalidate(result2.path);
+            return result2;
+          });
           if (!this.disposed) {
             try {
               await this.afterSave(result);
             } catch {
-              new import_obsidian15.Notice("\u8FDB\u5C55\u5DF2\u4FDD\u5B58\uFF1B\u5DE5\u4F5C\u53F0\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u5DE5\u4F5C\u53F0\u67E5\u770B\u3002");
+              new import_obsidian17.Notice("\u8FDB\u5C55\u5DF2\u4FDD\u5B58\uFF1B\u5DE5\u4F5C\u53F0\u5237\u65B0\u5931\u8D25\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u5DE5\u4F5C\u53F0\u67E5\u770B\u3002");
             }
             this.savedNotice(result, options.sourcePath ?? "");
           }
@@ -10450,7 +11495,7 @@ var ProgressController = class {
   }
   savedNotice(result, source2) {
     if (typeof document === "undefined") {
-      new import_obsidian15.Notice("\u5DF2\u8BB0\u5F55\u5230 " + result.path);
+      new import_obsidian17.Notice("\u5DF2\u8BB0\u5F55\u5230 " + result.path);
       return;
     }
     const fragment = document.createDocumentFragment();
@@ -10463,16 +11508,17 @@ var ProgressController = class {
       void this.app.workspace.openLinkText(result.path + "#^wb-progress-" + result.entry.id, source2, false);
     };
     fragment.append(link);
-    new import_obsidian15.Notice(fragment);
+    new import_obsidian17.Notice(fragment);
   }
   dispose() {
     this.disposed = true;
+    this.researchContext.dispose();
     this.modal?.close();
   }
 };
 
 // src/main.ts
-var ResearchWorkbenchPlugin = class extends import_obsidian16.Plugin {
+var ResearchWorkbenchPlugin = class extends import_obsidian18.Plugin {
   constructor() {
     super(...arguments);
     __publicField(this, "settings", { ...DEFAULT_SETTINGS });
@@ -10491,7 +11537,7 @@ var ResearchWorkbenchPlugin = class extends import_obsidian16.Plugin {
     this.addCommand({ id: "create-problem", name: "Create problem", callback: () => void this.withView((view) => view.createProblem()) });
     this.addCommand({ id: "create-task", name: "Create task", callback: () => void this.withView((view) => view.createTask()) });
     this.addCommand({ id: "record-research", name: "Record Research", callback: () => {
-      void this.recordResearch().catch((error) => new import_obsidian16.Notice(String(error)));
+      void this.recordResearch().catch((error) => new import_obsidian18.Notice(String(error)));
     } });
     this.addCommand({ id: "record-idea", name: "Record idea", callback: () => void this.withView((view) => view.createPending()) });
     this.addCommand({ id: "open-inbox", name: "Open inbox", callback: () => void this.withView((view) => view.openGlobalInbox()) });
@@ -10502,6 +11548,12 @@ var ResearchWorkbenchPlugin = class extends import_obsidian16.Plugin {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) await leaf.view.refreshProgressRecord(result.path);
     }, void 0, (path) => {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) leaf.view.setProgressTemplatePath(path);
+    }, (project, problem) => {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
+        const records = leaf.view.getResearchRecords(project, problem);
+        if (records) return records;
+      }
+      return void 0;
     });
   }
   recordResearch(options = {}) {
