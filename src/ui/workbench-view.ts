@@ -242,7 +242,7 @@ export class ResearchWorkbenchView extends ItemView {
     const raw = await this.app.vault.read(file); if (!anchor.isConnected || this.disposed) return;
     const fm = parseNote({ path, content: raw }).frontmatter; const expectedHash = sha256(raw);
     const value = field === 'tags' ? stringLinks(fm.tags) : typeof fm[field] === 'string' ? fm[field] as string : '';
-    this.closePropertyEditor = openPropertyEditor(anchor, { label: PROPERTY_LABELS[field], mode: field === 'tags' ? 'tags' : field === 'current_gate' || field === 'next_milestone' ? 'text' : 'single', value,
+    this.closePropertyEditor = openPropertyEditor(anchor, { label: field === 'status' ? (entity === 'problem' ? '问题状态' : '项目状态') : PROPERTY_LABELS[field], mode: field === 'tags' ? 'tags' : field === 'current_gate' || field === 'next_milestone' ? 'text' : 'single', value,
       choices: getPropertySuggestions((this.cachedFiles ?? []).filter((item) => isPathInDirectories(item.path, entity === 'project' ? this.dataScope.projectDirectories : this.dataScope.problemDirectories)), entity, field),
       onSave: async (value) => { await saveInlineProperty(this.app, path, expectedHash, field, value); await this.refreshAffected(path); } });
   }
@@ -302,8 +302,20 @@ export class ResearchWorkbenchView extends ItemView {
   }
   private async editProblem(path: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path); if (!(file instanceof TFile)) return;
-    const cache = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-    new EditProblemModal(this.app, { status: String(cache.status ?? 'exploring'), stage: String(cache.stage ?? 'inbox'), researchRole: String(cache.research_role ?? 'mainline') }, async (result) => { try { await writeFrontmatterWithExpectedHash(this.app, path, sha256(await this.app.vault.read(file)), (frontmatter) => { frontmatter.status = result.status; frontmatter.stage = result.stage; frontmatter.research_role = result.researchRole; }); await this.refresh(); } catch (error) { new Notice(String(error)); } }).open();
+    try {
+      const raw = await this.app.vault.read(file); if (this.disposed) return;
+      const fm = parseNote({ path, content: raw }).frontmatter; const expectedHash = sha256(raw);
+      const initial = { status: String(fm.status ?? ''), stage: String(fm.stage ?? ''), researchRole: String(fm.research_role ?? '') };
+      new EditProblemModal(this.app, initial, async (result) => {
+        const patch: Record<string, string> = {};
+        for (const [key, field] of [['status', 'status'], ['stage', 'stage'], ['researchRole', 'research_role']] as const) {
+          if (result[key] !== initial[key].trim()) patch[field] = result[key];
+        }
+        if (!Object.keys(patch).length) return;
+        await writeFrontmatterWithExpectedHash(this.app, path, expectedHash, frontmatter => Object.assign(frontmatter, patch));
+        await this.refreshAffected(path);
+      }).open();
+    } catch (error) { new Notice(String(error)); }
   }
   private async editGoals(): Promise<void> { if (!this.snapshot) return; const file = this.app.vault.getAbstractFileByPath(this.projectPath); if (!(file instanceof TFile)) return; new EditGoalsModal(this.app, { currentGate: this.snapshot.project.currentGate ?? '', nextMilestone: this.snapshot.project.nextMilestone ?? '' }, async (result) => { try { await writeFrontmatterWithExpectedHash(this.app, this.projectPath, sha256(await this.app.vault.read(file)), (frontmatter) => { frontmatter.current_gate = result.currentGate; frontmatter.next_milestone = result.nextMilestone; }); await this.refresh(); } catch (error) { new Notice(String(error)); } }).open(); }
   private async editTask(path: string): Promise<void> { const file = this.app.vault.getAbstractFileByPath(path); if (!(file instanceof TFile)) return; const cache = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {}; new EditTaskModal(this.app, { status: String(cache.status ?? 'open'), priority: String(cache.priority ?? ''), due: String(cache.due ?? '') }, async (result) => { try { await updateTask(this.app, path, result, sha256(await this.app.vault.read(file))); await this.refresh(); } catch (error) { new Notice(String(error)); } }).open(); }

@@ -138,8 +138,8 @@ function renderWorkbenchContents(container: HTMLElement, context: WorkbenchRende
     const panel = problemArea.querySelector('.rw-filter-panel'); if (panel) { panel.remove(); return; }
     const controls = problemArea.createDiv({ cls: 'rw-filter-panel' });
     const createSelect = (label: string, values: string[], selected: string[]) => { const select = controls.createEl('select', { attr: { 'aria-label': label } }); select.multiple = true; for (const value of [...new Set([...values, ...selected])]) { const option = select.createEl('option', { value, text: value }); option.selected = selected.includes(value); } return select; };
-    const status = createSelect('状态筛选', ['proposed', 'active', 'exploring', 'in-progress', 'completed', 'archived'], context.state.status);
-    const stage = createSelect('阶段筛选', ['inbox', 'analysis', 'evaluation', 'decision', 'completed'], context.state.stage);
+    const status = createSelect('问题状态筛选', ['proposed', 'active', 'exploring', 'in-progress', 'completed', 'archived'], context.state.status);
+    const stage = createSelect('研究阶段筛选', ['inbox', 'analysis', 'evaluation', 'decision', 'completed'], context.state.stage);
     const role = createSelect('资源角色筛选', ['mainline', 'probe', 'parked'], context.state.researchRole);
     const archived = controls.createEl('label'); const archivedInput = archived.createEl('input', { type: 'checkbox' }); archivedInput.checked = context.state.includeArchived; archived.appendText(' 显示已归档');
     const fullText = controls.createEl('label'); const fullTextInput = fullText.createEl('input', { type: 'checkbox' }); fullTextInput.checked = context.state.fullText; fullText.appendText(' 搜索正文');

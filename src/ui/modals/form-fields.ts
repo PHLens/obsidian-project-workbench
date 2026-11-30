@@ -16,7 +16,7 @@ const FIELD_COPY: Record<ModalFieldKey, ModalFieldCopy> = {
   captureTitle: { label: '资料标题', description: '写一个便于稍后找到的标题；可以先记录，再整理关联。' },
   captureKind: { label: '资料类型', description: '选择论文、想法或普通笔记。' },
   captureContent: { label: '内容或简述', description: '可选：写下要点、想法或需要继续阅读的内容。' },
-  problemStatus: { label: '状态', description: '说明这个研究问题当前处于什么生命周期状态。', example: '示例：exploring、active、completed' },
+  problemStatus: { label: '问题状态', description: '说明这个研究问题当前处于什么生命周期状态；与研究阶段分别保存。', example: '示例：exploring、active、completed' },
   problemStage: { label: '研究阶段', description: '说明问题当前位于研究流程的哪个阶段。', example: '示例：inbox、analysis、evaluation' },
   researchRole: { label: '资源角色', description: '说明它在研究中的作用：主线、探索支线或暂存。', example: '示例：mainline、probe、parked' },
   taskStatus: { label: '任务状态', description: '说明任务是否仍待处理。', example: '示例：open、done、blocked' },

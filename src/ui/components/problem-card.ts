@@ -12,10 +12,11 @@ export function renderProblemCard(container: HTMLElement, problem: ProblemSummar
   const heading = identity.createEl('strong');
   const title = heading.createEl('button', { cls: 'rw-problem-title', text: problem.title, type: 'button', attr: { id } });
   title.onclick = () => actions.openProblem(problem);
-  renderPropertyButton(identity, { path: problem.path, field: 'status', label: '问题状态', value: problem.status ?? '', className: 'rw-status', onEdit: anchor => actions.editProperty(problem.path, 'problem', 'status', anchor) });
+  const status = identity.createDiv({ cls: 'rw-property-group' }); status.createEl('small', { cls: 'rw-muted', text: '问题状态' });
+  renderPropertyButton(status, { path: problem.path, field: 'status', label: '问题状态', value: problem.status ?? '', className: 'rw-status', onEdit: anchor => actions.editProperty(problem.path, 'problem', 'status', anchor) });
   body.createEl('p', { cls: 'rw-problem-summary' + (problem.summary ? '' : ' rw-muted'), text: problem.summary ?? '概述待补充' });
   const meta = body.createDiv({ cls: 'rw-problem-meta' });
-  for (const [field, label, value] of [['stage', '阶段', problem.stage ?? ''], ['research_role', '角色', problem.researchRole ?? ''], ['tags', '标签', problem.tags ?? []]] as const) {
+  for (const [field, label, value] of [['stage', '研究阶段', problem.stage ?? ''], ['research_role', '角色', problem.researchRole ?? ''], ['tags', '标签', problem.tags ?? []]] as const) {
     const group = meta.createDiv({ cls: 'rw-property-group' }); group.createEl('small', { cls: 'rw-muted', text: label });
     renderPropertyButton(group, { path: problem.path, field, label, value, onEdit: anchor => actions.editProperty(problem.path, 'problem', field, anchor) });
   }
