@@ -30,7 +30,7 @@ export default class ResearchWorkbenchPlugin extends Plugin {
   async saveSettings(): Promise<void> {
     await this.writeSettings();
     for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
-      leaf.view.setDataScope(this.settings); leaf.view.setColumnPreferences(this.settings.columnLayout); leaf.view.setTemplatePaths(this.settings.templatePaths);
+      leaf.view.setTemplatePaths(this.settings.templatePaths); leaf.view.setDataScope(this.settings); leaf.view.setColumnPreferences(this.settings.columnLayout);
     }
   }
   async saveColumnPreferences(value: ColumnPreferences): Promise<void> {

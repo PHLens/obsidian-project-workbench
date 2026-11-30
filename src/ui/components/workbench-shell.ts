@@ -103,7 +103,7 @@ function renderWorkbenchContents(container: HTMLElement, context: WorkbenchRende
   const main = layout.createDiv({ cls: 'rw-main-column' });
   const snapshot = context.snapshot;
   if (context.state.panel === 'inbox') {
-    if (context.inputConfigured === false) main.createEl('p', { cls: 'rw-muted', text: '请先在插件设置中配置并创建待讨论输入目录。' });
+    if (context.inputConfigured === false) main.createEl('p', { cls: 'rw-muted', text: '请先在插件设置中配置并创建资料默认目录或各类型的保存目录。' });
     renderInboxPanel(main, { entries: context.inbox ?? [], filters: { view: context.state.inboxView, kind: context.state.inboxKind, query: context.state.query, association: context.state.inboxAssociation, problemPaths: context.inboxProblemPaths }, files: context.files ?? [] }, actions);
     return root;
   }
@@ -137,9 +137,9 @@ function renderWorkbenchContents(container: HTMLElement, context: WorkbenchRende
   filter.onclick = () => {
     const panel = problemArea.querySelector('.rw-filter-panel'); if (panel) { panel.remove(); return; }
     const controls = problemArea.createDiv({ cls: 'rw-filter-panel' });
-    const createSelect = (label: string, values: string[], selected: string[]) => { const select = controls.createEl('select', { attr: { 'aria-label': label } }); select.multiple = true; for (const value of [...new Set([...values, ...selected])]) { const option = select.createEl('option', { value, text: value }); option.selected = selected.includes(value); } return select; };
-    const status = createSelect('问题状态筛选', ['proposed', 'active', 'exploring', 'in-progress', 'completed', 'archived'], context.state.status);
-    const stage = createSelect('研究阶段筛选', ['inbox', 'analysis', 'evaluation', 'decision', 'completed'], context.state.stage);
+    const createSelect = (label: string, values: string[], selected: string[]) => { const group = controls.createEl('label', { text: label }); const select = group.createEl('select', { attr: { 'aria-label': label } }); select.multiple = true; for (const value of [...new Set([...values, ...selected])]) { const option = select.createEl('option', { value, text: value }); option.selected = selected.includes(value); } return select; };
+    const status = createSelect('问题状态筛选', ['inbox', 'proposed', 'active', 'exploring', 'in-progress', 'blocked', 'completed', 'archived', ...snapshot.problems.flatMap(problem => problem.status ? [problem.status] : [])], context.state.status);
+    const stage = createSelect('研究阶段筛选', ['inbox', 'analysis', 'evaluation', 'decision', 'completed', ...snapshot.problems.flatMap(problem => problem.stage ? [problem.stage] : [])], context.state.stage);
     const role = createSelect('资源角色筛选', ['mainline', 'probe', 'parked'], context.state.researchRole);
     const archived = controls.createEl('label'); const archivedInput = archived.createEl('input', { type: 'checkbox' }); archivedInput.checked = context.state.includeArchived; archived.appendText(' 显示已归档');
     const fullText = controls.createEl('label'); const fullTextInput = fullText.createEl('input', { type: 'checkbox' }); fullTextInput.checked = context.state.fullText; fullText.appendText(' 搜索正文');

@@ -49,6 +49,21 @@ describe('independent problem properties', () => {
     expect(formInput('研究阶段').value).toBe('inbox');
   });
 
+  it('labels each filter visibly and offers the saved independent custom values', async () => {
+    const test = await start(problem.replace('status: active', 'status: investigating').replace('stage: inbox', 'stage: synthesis'));
+    Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find(button => button.textContent === '☷ 筛选')!.click();
+    const panel = document.querySelector('.rw-filter-panel')!;
+    expect(panel.textContent).toContain('问题状态'); expect(panel.textContent).toContain('研究阶段');
+    const status = panel.querySelector<HTMLSelectElement>('[aria-label="问题状态筛选"]')!;
+    const stage = panel.querySelector<HTMLSelectElement>('[aria-label="研究阶段筛选"]')!;
+    expect(Array.from(status.options).map(option => option.value)).toContain('investigating');
+    expect(Array.from(stage.options).map(option => option.value)).toContain('synthesis');
+    status.value = 'investigating'; stage.value = 'synthesis';
+    panel.querySelector<HTMLButtonElement>('button')!.click();
+    expect(document.querySelector('.rw-problem-card')?.textContent).toContain('Q');
+    expect(test.modify).not.toHaveBeenCalled();
+  });
+
   it('leaves missing fields absent when saving a different field', async () => {
     const test = await start('---\ntype: problem\nstatus: active\n---\n# Q\n\nOriginal body');
     await test.edit(); formInput('问题状态').value = 'completed'; save(); await flushUi();

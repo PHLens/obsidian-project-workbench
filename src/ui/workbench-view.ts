@@ -26,12 +26,16 @@ import { allDataDirectories, isPathInDirectories, resolveDataScope, type Workben
 import { attachColumnLayout, normalizeColumnPreferences, type ColumnLayoutController, type ColumnPreferences } from './column-layout';
 import { readNextSteps } from '../model/next-steps';
 import { normalizeTemplatePaths, type TemplatePaths } from './template-renderer';
+import { CAPTURE_KINDS, captureDestinations, effectiveInputDirectories, normalizeCaptureDirectories, type CaptureDirectories } from '../model/capture-directories';
 
 interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; save?: (value: ColumnPreferences) => void | Promise<void>; }
+type WorkbenchScopeSettings = Partial<WorkbenchDataScope> & { captureDirectories?: Partial<CaptureDirectories> };
 
 export const VIEW_TYPE_RESEARCH_WORKBENCH = 'research-workbench';
 export class ResearchWorkbenchView extends ItemView {
   private dataScope: WorkbenchDataScope;
+  private captureDirectories: CaptureDirectories;
+  private inputFallback: string[];
   private columnPreferences: ColumnPreferences;
   private templatePaths: TemplatePaths;
   private columnController?: ColumnLayoutController;
@@ -56,8 +60,11 @@ export class ResearchWorkbenchView extends ItemView {
   private readonly workbenchLeaf: WorkspaceLeaf;
   private projectPath = '';
   private state: WorkbenchViewState = { ...DEFAULT_WORKBENCH_STATE, projectPath: this.projectPath };
-  constructor(leaf: WorkspaceLeaf, dataScope: Partial<WorkbenchDataScope> = {}, private readonly columnStorage: ColumnStorage = {}) {
-    super(leaf); this.workbenchLeaf = leaf; this.dataScope = resolveDataScope(dataScope); this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences); this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
+  constructor(leaf: WorkspaceLeaf, dataScope: WorkbenchScopeSettings = {}, private readonly columnStorage: ColumnStorage = {}) {
+    super(leaf); this.workbenchLeaf = leaf;
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories); this.inputFallback = dataScope.inputDirectories ?? [];
+    this.dataScope = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
+    this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences); this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
   }
   getViewType(): string { return VIEW_TYPE_RESEARCH_WORKBENCH; }
   getDisplayText(): string { return 'Project Workbench'; }
@@ -106,10 +113,12 @@ export class ResearchWorkbenchView extends ItemView {
     if (this.queryRenderTimer !== undefined) clearTimeout(this.queryRenderTimer);
     this.queryRenderTimer = undefined;
   }
-  setDataScope(dataScope: Partial<WorkbenchDataScope>): void {
-    const next = resolveDataScope(dataScope);
-    if (JSON.stringify(next) === JSON.stringify(this.dataScope)) return;
-    this.dataScope = next; void this.refresh();
+  setDataScope(dataScope: WorkbenchScopeSettings): void {
+    this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories); this.inputFallback = dataScope.inputDirectories ?? [];
+    const next = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
+    const signature = (scope: WorkbenchDataScope) => JSON.stringify(Object.entries(scope).map(([key, roots]) => [key, [...roots].sort()]));
+    const changed = signature(next) !== signature(this.dataScope);
+    this.dataScope = next; if (changed) void this.refresh();
   }
   setColumnPreferences(value: ColumnPreferences): void {
     this.columnPreferences = normalizeColumnPreferences(value);
@@ -232,9 +241,15 @@ export class ResearchWorkbenchView extends ItemView {
     }
   }
   private async openCapture(mode: 'new' | 'reference', context: CaptureContext = {}): Promise<void> {
-    let directory: string; try { directory = this.requireDirectory('inputDirectories'); } catch (error) { new Notice(String(error)); return; }
-    new InboxCaptureModal(this.app, { mode, kind: mode === 'new' ? 'idea' : 'note', context, candidates: this.candidates(), submit: async (input) => {
-      const path = await createInboxEntry(this.app, input, directory, this.templatePaths); await this.refreshAffected(path);
+    const directories = (): CaptureDirectories => ({
+      paper: captureDestinations('paper', this.captureDirectories, this.inputFallback),
+      idea: captureDestinations('idea', this.captureDirectories, this.inputFallback),
+      note: captureDestinations('note', this.captureDirectories, this.inputFallback),
+    });
+    new InboxCaptureModal(this.app, { mode, kind: mode === 'new' ? 'idea' : 'note', context, directories, candidates: this.candidates(), submit: async (input) => {
+      if (!CAPTURE_KINDS.includes(input.kind)) throw new Error('请选择有效的资料类型。');
+      if (!input.directory || !directories()[input.kind].includes(input.directory)) throw new Error('保存目录配置已变更，请重新选择该类型的保存目录。');
+      const path = await createInboxEntry(this.app, input, input.directory, this.templatePaths); await this.refreshAffected(path);
     } }).open();
   }
   private async editInlineProperty(path: string, entity: EntityKind, field: EditableProperty, anchor: HTMLElement): Promise<void> {
