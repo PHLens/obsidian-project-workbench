@@ -12,13 +12,13 @@ export interface ProgressEntry {
   projectPath?: string; problemPath?: string; explicitAssociations: boolean;
 }
 interface Line { text: string; raw: string; start: number; end: number; line: number; plain: boolean; openAfter: boolean; }
-interface Section { start: number; end: number; }
+interface Section { start: number; end: number; name: string; }
 const aliases = ['Research', 'TIL', '研究记录', 'Research Delta'];
 const oneLine = (value: string) => value.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
 const clean = (value: string) => value.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/(?:\n[ \t]*)+$/, '');
 const heading = (row: Line) => row.plain ? /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*$/.exec(row.text) : null;
 const headingText = (match: RegExpExecArray) => match[2].replace(/[ \t]+#+[ \t]*$/, '');
-const links = (text: string) => [...new Set([...text.matchAll(/!?\[\[([^\]\r\n]+)\]\]/g)].map(match => normalizeLink(match[0])).filter((value): value is string => !!value))];
+const links = (text: string) => [...new Set([...lines(text).filter(row => row.plain).map(row => row.text.replace(/(`+)[\s\S]*?\1/g, '')).join('\n').matchAll(/!?\[\[([^\]\r\n]+)\]\]/g)].map(match => normalizeLink(match[0])).filter((value): value is string => !!value))];
 const cache = new WeakMap<VaultFile, { content: string; section: string; entries: ProgressEntry[] }>();
 
 function lines(content: string): Line[] {
@@ -42,21 +42,29 @@ function sectionName(value: string): string {
   if (!name || /[\r\n#]/.test(name)) throw new Error('研究记录标题必须是单行标题，不包含 #。');
   return name;
 }
-function sectionRange(rows: Line[], length: number, section: string): Section | undefined {
+function sectionRanges(rows: Line[], length: number, section: string): Section[] {
   const names = new Set([section, ...aliases]);
-  let start: number | undefined;
+  const result: Section[] = [];
   for (let index = 0; index < rows.length; index++) {
-    const row = rows[index], match = heading(row);
-    if (start !== undefined) {
-      if (row.plain && /^> ?\[![\w-]+\][+-]? Investment[ \t]*$/i.test(row.text)) return { start, end: row.start };
-      if (match && match[1].length === 3 && headingText(match) === 'Reference') {
-        const previous = rows.slice(0, index).filter(item => item.text.trim()).at(-1);
-        return { start, end: previous?.plain && previous.text.trim() === '---' ? previous.start : row.start };
+    const match = heading(rows[index]);
+    if (!match || match[1].length !== 2 || !names.has(headingText(match))) continue;
+    let end = length;
+    for (let next = index + 1; next < rows.length; next++) {
+      const row = rows[next], boundary = heading(row);
+      if (row.plain && /^> ?\[![\w-]+\][+-]? Investment[ \t]*$/i.test(row.text)) { end = row.start; break; }
+      if (boundary && boundary[1].length === 3 && headingText(boundary) === 'Reference') {
+        const previous = rows.slice(index + 1, next).filter(item => item.text.trim()).at(-1);
+        end = previous?.plain && previous.text.trim() === '---' ? previous.start : row.start; break;
       }
-      if (match && match[1].length <= 2) return { start, end: row.start };
-    } else if (match && match[1].length === 2 && names.has(headingText(match))) start = row.end;
+      if (boundary && boundary[1].length <= 2) { end = row.start; break; }
+    }
+    result.push({ start: rows[index].end, end, name: headingText(match) });
   }
-  return start === undefined ? undefined : { start, end: length };
+  return result;
+}
+function sectionRange(rows: Line[], length: number, section: string): Section | undefined {
+  const ranges = sectionRanges(rows, length, section);
+  return ranges.find(range => range.name === section) ?? ranges[0];
 }
 function nativeBody(body: string): string {
   const rows = lines(clean(body));
@@ -80,9 +88,10 @@ function metadata(raw: string): Record<string, unknown> | undefined {
 export function parseProgressEntries(file: VaultFile, section = 'Research'): ProgressEntry[] {
   const previous = cache.get(file);
   if (previous?.content === file.content && previous.section === section) return previous.entries;
-  const rows = lines(file.content), range = sectionRange(rows, file.content.length, section);
+  const rows = lines(file.content), ranges = sectionRanges(rows, file.content.length, section);
   const entries: ProgressEntry[] = [];
-  if (!range) { cache.set(file, { content: file.content, section, entries }); return entries; }
+  if (!ranges.length) { cache.set(file, { content: file.content, section, entries }); return entries; }
+  for (const range of ranges) {
   let group = '', current: { row: Line; text: string; level: number; group: string } | undefined;
   const finish = (end: number) => {
     if (!current) return;
@@ -116,6 +125,7 @@ export function parseProgressEntries(file: VaultFile, section = 'Research'): Pro
     if (!current && !group && row.plain && row.text.trim() && !/^\[.+\]\(obsidian:\/\/quickadd\?/.test(row.text)) current = { row, text: row.text, level: 0, group: '' };
   }
   finish(range.end);
+  }
   cache.set(file, { content: file.content, section, entries });
   return entries;
 }

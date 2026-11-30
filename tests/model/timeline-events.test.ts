@@ -17,7 +17,7 @@ type: problem
 status: exploring
 ---
 # Q`, 1800000000000);
-    const record = file('Records/2026-11-22.md', `## Research\n\n### P progress\n\nP moved forward.`, 1600000000000);
+    const record = file('Records/2026-11-22.md', `## Research\n\n### P progress\n\n[[Projects/P]] moved forward.`, 1600000000000);
     const snapshot = buildProjectSnapshot([project, q, record], project.path);
     const events = buildTimelineEvents([project, q, record], snapshot);
     expect(events[0]).toMatchObject({ kind: 'record', path: record.path, date: '2026-11-22' });

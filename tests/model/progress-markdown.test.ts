@@ -54,6 +54,12 @@ describe('portable research progress Markdown', () => {
     const entry = parseProgressEntries(file(result.content, 'Journal/30 Nov.md'), 'Lab Notes')[0];
     expect(entry.date).toBe('2026-11-30'); expect(entry.line).toBeGreaterThan(2);
   });
+  it('reads compatible old sections and appends to the explicitly configured section when both exist', () => {
+    const raw = '## Research\n\n### 10:00 · Older\n\n[[Problems/Q]] Old result.\n\n## Lab Notes\n\n### 11:00 · Existing\n\n[[Problems/Q]] Another result.\n';
+    const result = appendProgressRecord(raw, draft, 'Lab Notes');
+    expect(result.content.indexOf('^wb-progress-entry-one')).toBeGreaterThan(result.content.indexOf('## Lab Notes'));
+    expect(parseProgressEntries(file(result.content), 'Lab Notes')).toHaveLength(3);
+  });
   it('supports project-only and unassociated research without inventing problem links', () => {
     const first = appendProgressRecord(original, { ...draft, problem: undefined }, 'Research');
     const second = appendProgressRecord(first.content, { ...draft, id: 'entry-two', project: undefined, problem: undefined }, 'Research');

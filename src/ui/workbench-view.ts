@@ -2,7 +2,7 @@ import { ItemView, Notice, TFile, WorkspaceLeaf, Menu, ConfirmationModal, type E
 import { buildProjectIndex, buildProjectSnapshot, buildTimelineEvents } from '../model/project-snapshot';
 import { parseNote, parseNotes, primeParsedNotes, titleFor } from '../model/frontmatter';
 import { buildInboxIndex, resolveAssociationPath, stringLinks, type InboxEntry, type InboxStatus } from '../model/inbox';
-import type { ProjectSnapshot, ProjectSummary, TimelineEvent, VaultFile } from '../model/types';
+import type { ProjectSnapshot, ProjectSummary, TimelineEvent, VaultFile, ChangeSummary } from '../model/types';
 import { DEFAULT_WORKBENCH_STATE, type WorkbenchViewState } from '../model/view-state';
 import { renderWorkbench, type WorkbenchActions } from './components/workbench-shell';
 import { ProjectWizard, type ProjectWizardResult } from './modals/project-wizard';
@@ -27,9 +27,10 @@ import { readNextSteps } from '../model/next-steps';
 import { normalizeTemplatePaths, type TemplatePaths } from './template-renderer';
 import { CAPTURE_KINDS, captureDestinations, effectiveInputDirectories, normalizeCaptureDirectories, type CaptureDirectories } from '../model/capture-directories';
 import { WorkbenchNavigation, restoreWorkbenchLocation, type WorkbenchLocation } from './workbench-navigation';
+import { parseProgressEntries } from '../model/progress-markdown';
 import { setProjectProblemFocus } from './project-focus-writes';
 
-interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; save?: (value: ColumnPreferences) => void | Promise<void>; }
+interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; progressHeading?: string; save?: (value: ColumnPreferences) => void | Promise<void>; }
 type WorkbenchScopeSettings = Partial<WorkbenchDataScope> & { captureDirectories?: Partial<CaptureDirectories> };
 
 export const VIEW_TYPE_RESEARCH_WORKBENCH = 'research-workbench';
@@ -39,6 +40,7 @@ export class ResearchWorkbenchView extends ItemView {
   private inputFallback: string[];
   private columnPreferences: ColumnPreferences;
   private templatePaths: TemplatePaths;
+  private progressHeading = 'Research';
   private columnController?: ColumnLayoutController;
   private columnRoot?: HTMLElement;
   private snapshot: ProjectSnapshot | null = null;
@@ -67,7 +69,7 @@ export class ResearchWorkbenchView extends ItemView {
     super(leaf); this.workbenchLeaf = leaf;
     this.captureDirectories = normalizeCaptureDirectories(dataScope.captureDirectories); this.inputFallback = dataScope.inputDirectories ?? [];
     this.dataScope = { ...resolveDataScope(dataScope), inputDirectories: effectiveInputDirectories(this.captureDirectories, this.inputFallback) };
-    this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences); this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths);
+    this.columnPreferences = normalizeColumnPreferences(columnStorage.preferences); this.templatePaths = normalizeTemplatePaths(columnStorage.templatePaths); this.progressHeading = columnStorage.progressHeading ?? 'Research';
   }
   getViewType(): string { return VIEW_TYPE_RESEARCH_WORKBENCH; }
   getDisplayText(): string { return 'Project Workbench'; }
@@ -156,6 +158,7 @@ export class ResearchWorkbenchView extends ItemView {
     this.templatePaths = next;
     if (changed && this.opened && !this.disposed) void this.refresh();
   }
+  setProgressHeading(value: string): void { if (value === this.progressHeading) return; this.progressHeading = value; this.rebuildCachedSnapshot(); this.renderCurrent(); }
   private isTemplatePath(path: string): boolean { return Object.values(this.templatePaths).some((templatePath) => templatePath === path); }
   private requireDirectory(key: keyof WorkbenchDataScope): string {
     const directory = this.dataScope[key][0];
@@ -201,7 +204,7 @@ export class ResearchWorkbenchView extends ItemView {
     if (!this.cachedProjects.length) { this.snapshot = null; this.cachedEvents = []; this.projectPath = ''; this.state.projectPath = ''; this.state.expandedNextSteps = []; return; }
     if (!this.cachedProjects.some((project) => project.path === this.projectPath)) { this.projectPath = this.cachedProjects[0].path; this.state.expandedNextSteps = []; }
     this.state.projectPath = this.projectPath;
-    this.snapshot = buildProjectSnapshot(this.cachedFiles, this.projectPath, { includeArchived: this.state.includeArchived, ...this.dataScope });
+    this.snapshot = buildProjectSnapshot(this.cachedFiles, this.projectPath, { includeArchived: this.state.includeArchived, ...this.dataScope, progressHeading: this.progressHeading });
     this.state.expandedNextSteps = this.state.expandedNextSteps.filter(path => this.snapshot!.problems.some(problem => problem.path === path));
     this.cachedEvents = buildTimelineEvents(this.cachedFiles, this.snapshot, { recordDirectories: this.dataScope.recordDirectories });
   }
@@ -242,11 +245,11 @@ export class ResearchWorkbenchView extends ItemView {
       openProblem: (problem) => void this.openFile(problem.path), createProject: () => void this.openProjectWizard(), createProblem: () => void this.createProblem(), createTask: () => void this.createTask(),
       projectContextMenu: (path, event) => this.showProjectContextMenu(path, event), openTask: (path) => void this.openFile(path), editTask: (path) => void this.editTask(path), associateProblem: () => void this.associateProblem(),
       recordIdea: (context) => void this.openCapture('new', this.captureContext(context)), addExistingNote: (context) => void this.openCapture('reference', this.captureContext(context)),
-      openGoals: () => this.navigate({ panel: 'goals' }), editGoals: () => void this.editGoals(), openRecords: () => this.navigate({ panel: 'records' }),
+      openGoals: () => this.navigate({ panel: 'goals' }), editGoals: () => void this.editGoals(), openRecords: () => this.navigate({ panel: 'records' }), openRecord: record => void this.openProgressSource(record).catch(error => new Notice(String(error))),
       openPendingInbox: () => void this.openGlobalInbox(),
       openInbox: () => this.viewMaterial('project', this.projectPath), archive: (path) => void this.archive(path), edit: (path) => void this.editProblem(path),
       editProperty: (path, entity, field, anchor) => void this.editInlineProperty(path, entity, field, anchor).catch((error) => new Notice(String(error))),
-      toggleFocus: (problem) => void this.toggleFocus(problem.path, problem.focus), openEvent: (event) => void this.openFile(event.path), openPending: (input) => void this.openFile(input.path),
+      toggleFocus: (problem) => void this.toggleFocus(problem.path, problem.focus), openEvent: (event) => void (event.kind === 'record' ? this.openProgressSource(event) : this.openFile(event.path)).catch(error => new Notice(String(error))), openPending: (input) => void this.openFile(input.path),
       transitionPending: (input, status) => void this.transitionPending(input.path, status), openSource: (entry) => this.openSource(entry),
       editInputAssociations: (entry) => void this.editInputAssociations(entry).catch((error) => new Notice(String(error))), viewMaterial: (kind, path) => this.viewMaterial(kind, path),
       setInboxView: (view) => { this.state.inboxView = view; this.renderCurrent(); }, setInboxKind: (kind) => { this.state.inboxKind = kind; this.renderCurrent(); },
@@ -309,6 +312,14 @@ export class ResearchWorkbenchView extends ItemView {
     if (/^https?:\/\//i.test(value)) { window.open(value, '_blank', 'noopener,noreferrer'); return; }
     const path = resolveAssociationPath(value, this.app.vault.getMarkdownFiles());
     if (path) void this.openFile(path); else new Notice('无法找到关联的来源笔记。');
+  }
+  private async openProgressSource(record: ChangeSummary | TimelineEvent): Promise<void> {
+    const file = this.app.vault.getFileByPath(record.path); if (!file) throw new Error('记录原文已不存在。');
+    const raw = await this.app.vault.read(file);
+    const entries = parseProgressEntries({ path: file.path, content: raw }, this.progressHeading);
+    const entry = record.entryId ? entries.find(entry => entry.id === record.entryId) : entries.find(entry => record.heading ? entry.heading === record.heading : entry.line === record.line);
+    if (!entry) throw new Error('记录已移动或删除，请刷新后重试。');
+    await this.app.workspace.getLeaf('tab').openFile(file, { eState: { line: entry.line } });
   }
   private async openNextSteps(path: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path);

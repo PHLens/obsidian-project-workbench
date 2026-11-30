@@ -1,4 +1,4 @@
-import type { ProjectSnapshot, ProjectSummary, TimelineEvent, ProblemSummary, PendingInputSummary, VaultFile } from '../../model/types';
+import type { ProjectSnapshot, ProjectSummary, TimelineEvent, ProblemSummary, PendingInputSummary, VaultFile, ChangeSummary } from '../../model/types';
 import { filterWorkbenchItems } from '../../model/project-snapshot';
 import { getInboxCounts, type InboxEntry, type InboxView, type InputKind, type InboxStatus } from '../../model/inbox';
 import type { WorkbenchViewState } from '../../model/view-state';
@@ -44,6 +44,7 @@ export interface WorkbenchActions {
   openGoals: () => void;
   editGoals: () => void;
   openRecords: () => void;
+  openRecord: (record: ChangeSummary) => void;
   openInbox: () => void;
   openPendingInbox: () => void;
   archive: (path: string) => void;
@@ -119,7 +120,7 @@ function renderWorkbenchContents(container: HTMLElement, context: WorkbenchRende
   if (context.state.panel === 'goals') {
     renderGoalsPanel(main, snapshot, actions.editGoals, (field, anchor) => actions.editProperty(snapshot.project.path, 'project', field, anchor)); return root;
   }
-  if (context.state.panel === 'records') { renderRecordsPanel(main, snapshot, (path) => actions.openTask(path)); return root; }
+  if (context.state.panel === 'records') { renderRecordsPanel(main, snapshot, actions.openRecord); return root; }
   if (context.state.panel === 'project-note') { renderProjectNotePanel(main, snapshot, () => actions.openTask(snapshot.project.path)); return root; }
   const header = main.createDiv({ cls: 'rw-project-header' }); header.createDiv({ cls: 'rw-project-kicker', text: '研究项目' });
   const titleLine = header.createDiv({ cls: 'rw-project-title-line' }); const mark = titleLine.createSpan({ cls: 'rw-project-mark' }); renderIcon(mark, 'network');
