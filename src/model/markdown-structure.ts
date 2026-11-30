@@ -26,8 +26,8 @@ export function nestMarkdownHeadings(value: string, minimum: number): string {
   const shift = Math.max(0, minimum - Math.min(minimum, ...levels));
   return rows.map(row => row.plain ? row.raw.replace(/^( {0,3})(#{1,6})(?=[ \t])/, (_match, spaces: string, hashes: string) => spaces + '#'.repeat(Math.min(6, hashes.length + shift))) : row.raw).join('');
 }
-export function ownedMarkdownBlock(raw: string, start: string, end: string): { start: number; end: number; body: string } | undefined {
-  const rows = scanMarkdownLines(raw, false), starts = rows.filter(row => row.outside && row.text.trim() === start), ends = rows.filter(row => row.outside && row.text.trim() === end);
+export function ownedMarkdownBlock(raw: string, start: string, end: string, frontmatter = false): { start: number; end: number; body: string } | undefined {
+  const rows = scanMarkdownLines(raw, frontmatter), starts = rows.filter(row => row.outside && row.text.trim() === start), ends = rows.filter(row => row.outside && row.text.trim() === end);
   if (!starts.length && !ends.length) return undefined;
   if (starts.length !== 1 || ends.length !== 1 || starts[0].end > ends[0].start) throw new Error('管理区块不完整或重复，请先检查原文。');
   return { start: starts[0].start, end: ends[0].end, body: raw.slice(starts[0].end, ends[0].start) };

@@ -53,3 +53,12 @@ describe('problem validation plans', () => {
     expect(writeValidationPlan(saved, { ...plan, why: 'A new uncertainty.' }).split('<!-- workbench-validation-plan -->')).toHaveLength(2);
   });
 });
+
+it('ignores validation marker examples in frontmatter and retains CRLF inside multiline fields', () => {
+  const raw = '---\nexample: |\n  <!-- workbench-validation-plan -->\n  ### 待检验判断\n  Literal example\n  <!-- /workbench-validation-plan -->\ntype: problem\n---\n# Q\n'.replace(/\n/g, '\r\n');
+  expect(readValidationPlan(raw)).toEqual({});
+  const saved = writeValidationPlan(raw, { method: 'First line\nSecond line' });
+  expect(saved.startsWith(raw)).toBe(true);
+  expect(readValidationPlan(saved).method).toBe('First line\nSecond line');
+  expect(saved.replace(/\r\n/g, '')).not.toContain('\n');
+});

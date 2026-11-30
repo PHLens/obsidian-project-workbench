@@ -4,7 +4,7 @@ import { createConfiguredNote, templateUsesTemplater, validateTemplateFrontmatte
 import { validateDailyNotePlan, type DailyNotePlan } from './daily-note-config';
 
 export interface ProgressSaveResult { path: string; entry: ProgressEntry; }
-const writes = new WeakMap<App, Map<string, Promise<ProgressSaveResult>>>();
+const writes = new WeakMap<App, Map<string, Promise<unknown>>>();
 
 function renderDailyTemplate(raw: string, plan: DailyNotePlan): string {
   const content = raw.replace(/\{\{\s*(date|time|title)(?::([^}]+))?\s*\}\}/g, (_match, name: string, format: string | undefined) => name === 'title' ? plan.basename : moment.utc(plan.now).local().format(format?.trim() || (name === 'date' ? 'YYYY-MM-DD' : 'HH:mm')));
@@ -74,11 +74,16 @@ async function save(app: App, plan: DailyNotePlan, draft: ProgressDraft, referen
     throw error;
   }
 }
-export function saveProgressRecord(app: App, plan: DailyNotePlan, draft: ProgressDraft, references: Array<{ path: string }> = app.vault.getMarkdownFiles()): Promise<ProgressSaveResult> {
+export function serializeProgressWrite<T>(app: App, path: string, operation: () => Promise<T>): Promise<T> {
   let queue = writes.get(app); if (!queue) { queue = new Map(); writes.set(app, queue); }
-  const previous = queue.get(plan.path) ?? Promise.resolve();
-  const task = previous.catch(() => {}).then(() => save(app, plan, draft, references));
-  queue.set(plan.path, task);
-  const clear = () => { if (queue!.get(plan.path) === task) queue!.delete(plan.path); };
+  const previous = queue.get(path) ?? Promise.resolve();
+  const task = previous.catch(() => {}).then(operation); queue.set(path, task);
+  const clear = () => { if (queue!.get(path) === task) queue!.delete(path); };
   void task.then(clear, clear); return task;
+}
+export function serializeResearchWrite<T>(app: App, operation: () => Promise<T>): Promise<T> {
+  return serializeProgressWrite(app, 'research-relationships', operation);
+}
+export function saveProgressRecord(app: App, plan: DailyNotePlan, draft: ProgressDraft, references: Array<{ path: string }> = app.vault.getMarkdownFiles()): Promise<ProgressSaveResult> {
+  return serializeProgressWrite(app, plan.path, () => save(app, plan, draft, references));
 }
