@@ -5,10 +5,26 @@ vi.mock('obsidian', async () => import('../helpers/obsidian-dom'));
 import { createAssociationPicker } from '../../src/ui/components/association-picker';
 import { InboxAssociationsModal } from '../../src/ui/modals/inbox-associations-modal';
 import { InboxCaptureModal } from '../../src/ui/modals/inbox-capture-modal';
+import { interactiveVault } from '../helpers/interactive-vault';
+import { createInboxEntry } from '../../src/ui/inbox-writes';
 afterEach(() => vi.unstubAllGlobals());
 const candidates = { projects: [{ path: 'Projects/P.md', title: 'P' }], problems: [{ path: 'Problems/Q.md', title: 'Q' }], notes: [{ path: 'Library/Paper.md', title: 'Paper' }] };
 
 describe('Inbox capture and association dialogs', () => {
+  it('saves the content textarea even when the selected paper template omits it', async () => {
+    setupDom();
+    const test = interactiveVault({ 'Templates/review.md': '# {{title}}\n\n## Summary\n\n## Strengths\n' });
+    new InboxCaptureModal(test.app, {
+      mode: 'new', kind: 'paper', candidates,
+      submit: async input => { await createInboxEntry(test.app, input, 'Inputs', { paper: 'Templates/review.md' }); },
+    }).open();
+    const notes = 'My initial observation.\n\n需要复现这一点，再比较结果。';
+    (document.querySelector('[name=title]') as HTMLInputElement).value = 'Captured paper';
+    (document.querySelector('[name=content]') as HTMLTextAreaElement).value = notes;
+    (document.querySelector('[data-action=save]') as HTMLElement).click(); await flushUi();
+    expect(test.contents.get('Inputs/Captured paper.md')).toContain(notes);
+    expect(document.querySelector('.modal-content')).toBeNull();
+  });
   it('preserves unresolved links while selecting multiple known targets', () => {
     const { root } = setupDom();
     const picker = createAssociationPicker(root, { label: '研究问题', candidates: candidates.problems, selected: ['[[Missing]]'] });

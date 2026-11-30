@@ -67,6 +67,8 @@ Supported variables are `{{title}}`, `{{name}}`, `{{goal}}`, `{{question}}`, `{{
 
 The plugin applies required type, status, association, and Inbox fields after rendering while preserving custom frontmatter fields and body content. Existing notes and local settings are unchanged.
 
+Inbox content entered during capture is retained even when the selected template omits it. Native body `{{content}}` placeholders keep their original placement; otherwise, captured notes are saved in a separate notes section. Creating another entry with the same title preserves the existing file and uses a distinct destination filename.
+
 When Templater is installed, templates containing `<% ... %>` are executed through Templater at creation time. Templates using only `{{...}}` variables use the built-in renderer. Templater templates require the Templater plugin to be enabled on the active device; if its runtime is unavailable or fails, creation stops and removes any partial file. Templater's internal runtime adapter follows the installed plugin version and may require maintenance after a Templater upgrade.
 
 ## Inbox capture and direct editing

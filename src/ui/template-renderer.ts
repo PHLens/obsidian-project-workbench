@@ -6,6 +6,10 @@ export type TemplatePaths = Record<TemplateType, string>;
 export const DEFAULT_TEMPLATE_PATHS: TemplatePaths = { project: '', problem: '', task: '', paper: '', idea: '', note: '' };
 export function localDate(date = new Date()): string { const pad = (value: number) => String(value).padStart(2, '0'); return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()); }
 export function templateUsesTemplater(raw: string): boolean { return /<%[\s\S]*?%>/.test(raw); }
+export function templateBody(raw: string): string {
+  const header = raw.match(/^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/);
+  return header ? raw.slice(header[0].length) : raw;
+}
 
 export function normalizeTemplatePaths(value: unknown): TemplatePaths {
   const source = value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -58,7 +62,7 @@ export async function readTemplate(app: App, path: string, variables: Record<str
   return rendered;
 }
 
-export async function createConfiguredNote(app: App, templatePath: string, directory: string, filename: string, variables: Record<string, string>, fallback: string): Promise<{ path: string; content: string; usedTemplater: boolean; interactiveProblem?: boolean }> {
+export async function createConfiguredNote(app: App, templatePath: string, directory: string, filename: string, variables: Record<string, string>, fallback: string): Promise<{ path: string; content: string; usedTemplater: boolean; interactiveProblem?: boolean; captureContentInBody?: boolean }> {
   validateTemplatePath(templatePath);
   const templateFile = app.vault.getFileByPath(templatePath) as TFile | null;
   if (!templateFile || templateFile.extension !== 'md') throw new Error('找不到模板文件：' + templatePath);
@@ -66,7 +70,7 @@ export async function createConfiguredNote(app: App, templatePath: string, direc
   if (!templateUsesTemplater(raw)) {
     const content = renderTemplate(raw, variables);
     frontmatterIsValid(content);
-    return { path: directory + '/' + filename + '.md', content, usedTemplater: false };
+    return { path: directory + '/' + filename + '.md', content, usedTemplater: false, captureContentInBody: templateBody(raw).includes('{{content}}') };
   }
   const pluginManager = (app as any).plugins;
   const plugin = pluginManager?.getPlugin?.('templater-obsidian') ?? pluginManager?.plugins?.['templater-obsidian'];
