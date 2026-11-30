@@ -6,4 +6,6 @@ test-vault/.obsidian/
 *.local
 .venv/
 .superpowers/
+docs/superpowers/specs/
+docs/superpowers/plans/
 **/plugins/research-workbench/data.json
