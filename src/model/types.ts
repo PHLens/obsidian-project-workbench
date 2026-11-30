@@ -1,14 +1,15 @@
+import type { ValidationPlan } from './validation-plan';
 import type { ResearchReasoning, ReasoningRevision } from './research-reasoning';
 export type Frontmatter = Record<string, unknown>;
 export interface VaultFile { path: string; content: string; mtime?: number; }
 export interface Note extends VaultFile { frontmatter: Frontmatter; body?: string; }
 export interface SourceRef { path: string; kind: string; label?: string; }
 export interface NextStepItem { text: string; completed?: boolean; depth: number; line: number; }
-export interface ProblemSummary { path: string; title: string; status?: string; stage?: string; researchRole?: string; tags?: string[]; project?: string; focus: boolean; archived?: boolean; lastUpdated?: string; nextSteps: string[]; nextStepItems?: NextStepItem[]; nextStepHeading?: { text: string; line: number }; summary?: string; searchText?: string; source: SourceRef; }
+export interface ProblemSummary { path: string; title: string; status?: string; stage?: string; researchRole?: string; tags?: string[]; project?: string; focus: boolean; archived?: boolean; lastUpdated?: string; nextSteps: string[]; nextStepItems?: NextStepItem[]; nextStepHeading?: { text: string; line: number }; summary?: string; validationPlan?: ValidationPlan; searchText?: string; source: SourceRef; }
 export interface TaskSummary { path: string; title: string; status?: string; priority?: string; due?: string; projects: string[]; archived?: boolean; searchText?: string; source: SourceRef; }
 export interface PendingInputSummary { path: string; title: string; status: string; project?: string; projects?: string[]; problems?: string[]; archived?: boolean; searchText?: string; source: SourceRef; }
 export interface ChangeSummary { path: string; title: string; date?: string; time?: string; entryId?: string; heading?: string; line?: number; recordGroup?: string; blockId?: string; reasoning?: ResearchReasoning; reasoningUpdatedAt?: string; reasoningRevisions?: ReasoningRevision[]; reasoningOrigin?: string; reasoningIssue?: string; planSource?: string; body?: string; projectPaths?: string[]; problemPaths?: string[]; source: SourceRef; }
-export interface ProjectSummary { path: string; title: string; status?: string; currentGate?: string; nextMilestone?: string; goal?: string; archived?: boolean; searchText?: string; source: SourceRef; }
+export interface ProjectSummary { path: string; title: string; status?: string; currentGate?: string; nextMilestone?: string; goal?: string; researchQuestion?: string; paperClaim?: string; archived?: boolean; searchText?: string; source: SourceRef; }
 export interface ProjectSnapshot { schemaVersion: 1; project: ProjectSummary; problems: ProblemSummary[]; focusProblemPaths: string[]; tasks: TaskSummary[]; pendingInputs: PendingInputSummary[]; records: ChangeSummary[]; generatedAt: string; }
 export interface TimelineEvent { body?: string; path: string; title: string; date?: string; time?: string; entryId?: string; heading?: string; line?: number; recordGroup?: string; kind: 'record' | 'file-update'; label?: string; source: SourceRef; }
 export interface WorkbenchFilters { fullText?: boolean; includeArchived?: boolean; status?: string[]; stage?: string[]; researchRole?: string[]; sources?: string[]; }

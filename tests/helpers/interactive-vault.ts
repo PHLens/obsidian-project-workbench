@@ -4,7 +4,8 @@ import { TFile } from './obsidian-dom';
 export function interactiveVault(initial: Record<string, string>, directories = ['Inputs', 'Projects', 'Problems']) {
   const contents = new Map(Object.entries(initial));
   const files = new Map([...contents.keys()].map((path) => [path, new TFile(path)]));
-  const handlers = new Map<string, (file: TFile) => void>();
+  type Callback = (file: TFile, oldPath?: string) => void;
+  const handlers = new Map<string, Callback>(); const subscriptions = new Map<string, Set<Callback>>();
   let stamp = 2;
   const read = vi.fn(async (file: { path: string }) => { const text = contents.get(file.path); if (text === undefined) throw new Error('Missing file'); return text; });
   const modify = vi.fn(async (file: TFile, text: string) => { contents.set(file.path, text); file.stat.mtime = stamp++; file.stat.size = text.length; handlers.get('modify')?.(file); });
@@ -13,7 +14,7 @@ export function interactiveVault(initial: Record<string, string>, directories = 
   const openFile = vi.fn(async () => {});
   const app = { vault: { getMarkdownFiles: () => [...files.values()], read, modify, create, process, getFileByPath: (path: string) => files.get(path) ?? null,
     getAbstractFileByPath: (path: string) => files.get(path) ?? (directories.includes(path) ? { path, children: [] } : null),
-    on: (event: string, handler: (file: TFile) => void) => { handlers.set(event, handler); return {}; } },
+    on: (event: string, handler: Callback) => { const callbacks = subscriptions.get(event) ?? new Set<Callback>(); callbacks.add(handler); subscriptions.set(event, callbacks); handlers.set(event, (file, old) => callbacks.forEach(callback => callback(file, old))); return { event, handler }; }, offref: (ref: { event: string; handler: Callback }) => { const callbacks = subscriptions.get(ref.event); callbacks?.delete(ref.handler); if (!callbacks?.size) handlers.delete(ref.event); } },
     workspace: { getLeaf: () => ({ openFile }) }, metadataCache: { getFileCache: () => ({ frontmatter: {} }) } } as unknown as App;
   return { app, contents, files, read, modify, create, openFile, handlers };
 }

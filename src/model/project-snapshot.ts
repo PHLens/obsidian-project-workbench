@@ -1,3 +1,4 @@
+import { readValidationPlan } from './validation-plan';
 import { parseNotes, parseNote, titleFor } from './frontmatter';
 import type { FilteredWorkbenchState, Note, PendingInputSummary, ProjectSnapshot, ProjectSummary, ProblemSummary, SourceRef, TaskSummary, TimelineEvent, VaultFile, WorkbenchFilters } from './types';
 export type { VaultFile } from './types';
@@ -26,7 +27,7 @@ function goalText(note: Note): string | undefined {
 }
 
 function projectSummary(note: Note): ProjectSummary {
-  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), currentGate: asString(note.frontmatter.current_gate), nextMilestone: asString(note.frontmatter.next_milestone), goal: goalText(note), archived: isArchived(note), searchText: `${note.content}\n${asString(note.frontmatter.source) ?? ''}`, source: source(note.path, 'project') };
+  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), currentGate: asString(note.frontmatter.current_gate), nextMilestone: asString(note.frontmatter.next_milestone), goal: goalText(note), researchQuestion: asString(note.frontmatter.research_question), paperClaim: asString(note.frontmatter.paper_claim), archived: isArchived(note), searchText: `${note.content}\n${asString(note.frontmatter.source) ?? ''}`, source: source(note.path, 'project') };
 }
 
 export function buildProjectIndex(files: VaultFile[], options: { includeArchived?: boolean; projectDirectories?: string[] } = {}): ProjectSummary[] {
@@ -37,7 +38,7 @@ export function buildProjectIndex(files: VaultFile[], options: { includeArchived
 
 function problemSummary(note: Note, focus: Set<string>): ProblemSummary {
   const steps = readNextSteps(note);
-  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), stage: asString(note.frontmatter.stage), researchRole: asString(note.frontmatter.research_role), tags: asLinks(note.frontmatter.tags), project: asString(note.frontmatter.project), focus: focus.has(note.path), archived: isArchived(note), lastUpdated: asString(note.frontmatter.dateModified) ?? asString(note.frontmatter.updated) ?? asString(note.frontmatter.date), nextSteps: steps.items.map(item => item.text), nextStepItems: steps.items, nextStepHeading: steps.heading === undefined ? undefined : { text: steps.heading, line: steps.line! }, summary: problemOverview(note), searchText: note.content, source: source(note.path, 'problem') };
+  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), stage: asString(note.frontmatter.stage), researchRole: asString(note.frontmatter.research_role), tags: asLinks(note.frontmatter.tags), project: asString(note.frontmatter.project), focus: focus.has(note.path), archived: isArchived(note), lastUpdated: asString(note.frontmatter.dateModified) ?? asString(note.frontmatter.updated) ?? asString(note.frontmatter.date), nextSteps: steps.items.map(item => item.text), nextStepItems: steps.items, nextStepHeading: steps.heading === undefined ? undefined : { text: steps.heading, line: steps.line! }, summary: problemOverview(note), validationPlan: readValidationPlan(note.content), searchText: note.content, source: source(note.path, 'problem') };
 }
 
 export function resolveProjectProblems(project: Note, notes: Note[]): { confirmed: ProblemSummary[]; empty: boolean } {
