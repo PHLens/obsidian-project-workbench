@@ -7686,7 +7686,7 @@ async function createProjectBundle(app, input, directories = {}, templatePaths =
   }
   return { projectPath: text.projectPath, problemPath: text.problemPath };
 }
-async function createProblemForProject(app, projectPath, input, directories = {}, templatePaths = {}) {
+async function createProblemForProject(app, projectPath, input, directories = {}, templatePaths = {}, focusFiles) {
   const safe = input.title.trim();
   const problemPath = (directories.problemDirectories?.[0] ?? "Problems") + "/" + safe + ".md";
   validateMarkdownPath(problemPath);
@@ -7694,7 +7694,9 @@ async function createProblemForProject(app, projectPath, input, directories = {}
   const project = await readTFile(app, projectPath);
   const projectRaw = await app.vault.read(project);
   const projectTitle = project.basename;
-  if (input.focus) updateProblemFocus(splitFrontmatter(projectRaw).frontmatter.focus_problems, problemPath, true, app.vault.getMarkdownFiles());
+  const focusContext = input.focus ? [...focusFiles ?? app.vault.getMarkdownFiles()] : [];
+  if (input.focus && !focusContext.some((file) => file.path === problemPath)) focusContext.push({ path: problemPath });
+  if (input.focus) updateProblemFocus(splitFrontmatter(projectRaw).frontmatter.focus_problems, problemPath, true, focusContext);
   const builtIn = '---\ntype: problem\ntags: [research, problem]\nproject: "[[' + projectTitle + ']]"\nstatus: ' + input.status + "\nstage: " + input.stage + "\nresearch_role: " + input.researchRole + "\n---\n# " + safe + "\n\n## Overview\n\n" + input.question + "\n\n## Next Step\n\n" + PROBLEM_REFERENCE_SECTION;
   const prepared = await prepareNote(app, templatePaths.problem, directories.problemDirectories?.[0] ?? "Problems", safe, { title: safe, name: safe, question: input.question, project: projectTitle, projectPath, problem: safe, problemPath, status: input.status, stage: input.stage, researchRole: input.researchRole, date: localDate(), goal: "", content: "" }, builtIn, { type: "problem", project: "[[" + projectTitle + "]]", status: input.status, stage: input.stage, research_role: input.researchRole });
   const content = prepared.interactiveProblem ? fillProblemOverview(prepared.content, input.question) : prepared.content;
@@ -7707,7 +7709,7 @@ async function createProblemForProject(app, projectPath, input, directories = {}
       const link = "[[" + safe + "]]";
       frontmatter.problems = [.../* @__PURE__ */ new Set([...current, link])];
       if (input.focus) {
-        frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, true, app.vault.getMarkdownFiles());
+        frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, true, focusContext);
       }
     };
     await writeFrontmatterWithExpectedHash(app, projectPath, sha256(projectRaw), links);
@@ -7741,7 +7743,7 @@ async function linkExistingProblemToProject(app, projectPath, problemPath, optio
     const link = "[[" + (problemPath.split("/").pop()?.replace(/\.md$/, "") ?? problemPath) + "]]";
     frontmatter.problems = [.../* @__PURE__ */ new Set([...current, link])];
     if (options.focus) {
-      frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, true, app.vault.getMarkdownFiles());
+      frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, true, options.focusFiles ?? app.vault.getMarkdownFiles());
     }
   });
 }
@@ -8892,8 +8894,7 @@ function restoreWorkbenchLocation(value, fallback) {
 }
 
 // src/ui/project-focus-writes.ts
-function setProjectProblemFocus(app, projectPath, problemPath, focused, expectedHash) {
-  const files = app.vault.getMarkdownFiles();
+function setProjectProblemFocus(app, projectPath, problemPath, focused, expectedHash, files = app.vault.getMarkdownFiles()) {
   return writeFrontmatterWithExpectedHash(app, projectPath, expectedHash, (frontmatter) => {
     frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, focused, files);
   });
@@ -9362,7 +9363,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     if (!(project instanceof import_obsidian10.TFile)) return;
     try {
       const raw = await this.app.vault.read(project);
-      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw));
+      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw), this.cachedFiles ?? []);
       await this.refreshAffected(projectPath);
     } catch (error) {
       new import_obsidian10.Notice(String(error));
@@ -9469,7 +9470,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => {
       const project = this.app.vault.getAbstractFileByPath(projectPath);
       if (!(project instanceof import_obsidian10.TFile)) throw new Error("\u9879\u76EE\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\u3002");
-      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)) });
+      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)), focusFiles: this.cachedFiles ?? [] });
       await this.refreshAffected(projectPath);
     }).open();
   }
@@ -9498,7 +9499,7 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     }
     new ProblemModal(this.app, async (result) => {
       if (!this.snapshot) return;
-      const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: "inbox", stage: "inbox", researchRole: "mainline", focus: false }, this.dataScope, this.templatePaths);
+      const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: "inbox", stage: "inbox", researchRole: "mainline", focus: false }, this.dataScope, this.templatePaths, this.cachedFiles ?? []);
       await this.refresh();
       await this.openFile(path);
     }).open();

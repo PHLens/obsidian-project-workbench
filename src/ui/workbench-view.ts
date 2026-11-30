@@ -325,7 +325,7 @@ export class ResearchWorkbenchView extends ItemView {
     const project = this.app.vault.getAbstractFileByPath(projectPath); if (!(project instanceof TFile)) return;
     try {
       const raw = await this.app.vault.read(project);
-      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw));
+      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw), this.cachedFiles ?? []);
       await this.refreshAffected(projectPath);
     } catch (error) { new Notice(String(error)); }
   }
@@ -373,7 +373,7 @@ export class ResearchWorkbenchView extends ItemView {
     const projectPath = this.projectPath;
     new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => {
       const project = this.app.vault.getAbstractFileByPath(projectPath); if (!(project instanceof TFile)) throw new Error('项目笔记已不存在。');
-      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)) });
+      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)), focusFiles: this.cachedFiles ?? [] });
       await this.refreshAffected(projectPath);
     }).open();
   }
@@ -384,7 +384,7 @@ export class ResearchWorkbenchView extends ItemView {
       this.projectPath = created.projectPath; this.state.projectPath = created.projectPath; await this.refresh(); await this.openFile(created.problemPath);
     }).open();
   }
-  async createProblem(): Promise<void> { try { this.requireDirectory('problemDirectories'); } catch (error) { new Notice(String(error)); return; } new ProblemModal(this.app, async (result) => { if (!this.snapshot) return; const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: 'inbox', stage: 'inbox', researchRole: 'mainline', focus: false }, this.dataScope, this.templatePaths); await this.refresh(); await this.openFile(path); }).open(); }
+  async createProblem(): Promise<void> { try { this.requireDirectory('problemDirectories'); } catch (error) { new Notice(String(error)); return; } new ProblemModal(this.app, async (result) => { if (!this.snapshot) return; const path = await createProblemForProject(this.app, this.projectPath, { title: result.title, question: result.question, status: 'inbox', stage: 'inbox', researchRole: 'mainline', focus: false }, this.dataScope, this.templatePaths, this.cachedFiles ?? []); await this.refresh(); await this.openFile(path); }).open(); }
   async createTask(): Promise<void> { let directory: string; try { directory = this.requireDirectory('taskDirectories'); } catch (error) { new Notice(String(error)); return; } new TaskModal(this.app, async (title) => { await createTaskEntry(this.app, { title, project: this.snapshot?.project.title ?? 'Project', projectPath: this.projectPath }, directory, this.templatePaths); await this.refresh(); }).open(); }
   async openGlobalInbox(): Promise<void> { this.navigate({ panel: 'inbox', inboxAssociation: null, inboxView: 'pending', inboxKind: 'all', query: '' }); }
   async captureExistingNote(): Promise<void> { await this.openCapture('reference', {}); }

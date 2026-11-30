@@ -49,6 +49,22 @@ describe('per-project focus limit', () => {
     await expect(linkExistingProblemToProject(test.app, 'Projects/P.md', 'Problems/D.md', { focus: true, expectedHash: sha256(test.raw) })).rejects.toThrow('3');
     expect(test.contents.get('Projects/P.md')).toBe(test.raw);
   });
+  it('uses the displayed file scope when counting aliases during focused association', async () => {
+    const test = setup(['[[A|Alias]]', '[[Problems/A.md]]', '[[Problems/B.md]]']);
+    const outside = await test.app.vault.create('Outside/A.md', '# Outside');
+    test.app.vault.getMarkdownFiles = () => [outside, ...test.files.values()].filter((file, index, all) => all.indexOf(file) === index) as never;
+    const focusFiles = [...test.files.values()].filter(file => !file.path.startsWith('Outside/'));
+    await linkExistingProblemToProject(test.app, 'Projects/P.md', 'Problems/C.md', { focus: true, expectedHash: sha256(test.raw), focusFiles });
+    expect(fields(test).focus_problems).toEqual(['[[A|Alias]]', '[[Problems/A.md]]', '[[Problems/B.md]]', '[[Problems/C.md]]']);
+  });
+  it('uses the displayed file scope when counting aliases during focused creation', async () => {
+    const test = setup(['[[A|Alias]]', '[[Problems/A.md]]', '[[Problems/B.md]]']);
+    const outside = await test.app.vault.create('Outside/A.md', '# Outside');
+    test.app.vault.getMarkdownFiles = () => [outside, ...test.files.values()].filter((file, index, all) => all.indexOf(file) === index) as never;
+    const focusFiles = [...test.files.values()].filter(file => !file.path.startsWith('Outside/'));
+    await createProblemForProject(test.app, 'Projects/P.md', { title: 'New', question: 'Question', status: 'active', stage: 'inbox', researchRole: 'mainline', focus: true }, { problemDirectories: ['Problems'] }, {}, focusFiles);
+    expect(fields(test).focus_problems).toEqual(['[[A|Alias]]', '[[Problems/A.md]]', '[[Problems/B.md]]', '[[Problems/New.md]]']);
+  });
   it('rejects focused creation before creating a note when all slots are occupied', async () => {
     const test = setup();
     await expect(createProblemForProject(test.app, 'Projects/P.md', { title: 'New', question: 'Question', status: 'active', stage: 'inbox', researchRole: 'mainline', focus: true }, { problemDirectories: ['Problems'] })).rejects.toThrow('3');
