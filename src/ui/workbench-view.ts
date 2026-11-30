@@ -1,4 +1,3 @@
-import { linkMatches } from '../model/types';
 import { ItemView, Notice, TFile, WorkspaceLeaf, Menu, ConfirmationModal, type EventRef, type ViewStateResult } from 'obsidian';
 import { buildProjectIndex, buildProjectSnapshot, buildTimelineEvents } from '../model/project-snapshot';
 import { parseNote, parseNotes, primeParsedNotes, titleFor } from '../model/frontmatter';
@@ -28,6 +27,7 @@ import { readNextSteps } from '../model/next-steps';
 import { normalizeTemplatePaths, type TemplatePaths } from './template-renderer';
 import { CAPTURE_KINDS, captureDestinations, effectiveInputDirectories, normalizeCaptureDirectories, type CaptureDirectories } from '../model/capture-directories';
 import { WorkbenchNavigation, restoreWorkbenchLocation, type WorkbenchLocation } from './workbench-navigation';
+import { setProjectProblemFocus } from './project-focus-writes';
 
 interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; save?: (value: ColumnPreferences) => void | Promise<void>; }
 type WorkbenchScopeSettings = Partial<WorkbenchDataScope> & { captureDirectories?: Partial<CaptureDirectories> };
@@ -321,13 +321,13 @@ export class ResearchWorkbenchView extends ItemView {
   }
   private async openFile(path: string): Promise<void> { const file = this.app.vault.getAbstractFileByPath(path); if (file instanceof TFile) await this.app.workspace.getLeaf('tab').openFile(file); }
   private async toggleFocus(problemPath: string, currentlyFocused: boolean): Promise<void> {
-    const project = this.app.vault.getAbstractFileByPath(this.projectPath); if (!(project instanceof TFile)) return; const raw = await this.app.vault.read(project);
-    try { await writeFrontmatterWithExpectedHash(this.app, this.projectPath, sha256(raw), (frontmatter) => {
-      const current = stringLinks(frontmatter.focus_problems);
-      const notes = parseNotes(this.cachedFiles ?? []);
-      const matches = (value: string) => linkMatches(value, problemPath, notes);
-      frontmatter.focus_problems = currentlyFocused ? current.filter((value) => !matches(value)) : current.some(matches) ? current : [...current, `[[${problemPath}]]`];
-    }); await this.refresh(); } catch (error) { new Notice(String(error)); }
+    const projectPath = this.projectPath;
+    const project = this.app.vault.getAbstractFileByPath(projectPath); if (!(project instanceof TFile)) return;
+    try {
+      const raw = await this.app.vault.read(project);
+      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw));
+      await this.refreshAffected(projectPath);
+    } catch (error) { new Notice(String(error)); }
   }
   private async archive(path: string): Promise<void> {
     const file = this.app.vault.getAbstractFileByPath(path); if (!(file instanceof TFile)) return;
@@ -370,7 +370,12 @@ export class ResearchWorkbenchView extends ItemView {
   private async associateProblem(): Promise<void> {
     const files = this.cachedFiles ?? []; const current = new Set(this.snapshot?.problems.map((problem) => problem.path) ?? []);
     const candidates = getUnassociatedProblemCandidates(files, current, this.dataScope.problemDirectories);
-    new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => { const project = this.app.vault.getAbstractFileByPath(this.projectPath); if (!(project instanceof TFile)) return; try { await linkExistingProblemToProject(this.app, this.projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)) }); await this.refresh(); } catch (error) { new Notice(String(error)); } }).open();
+    const projectPath = this.projectPath;
+    new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => {
+      const project = this.app.vault.getAbstractFileByPath(projectPath); if (!(project instanceof TFile)) throw new Error('项目笔记已不存在。');
+      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)) });
+      await this.refreshAffected(projectPath);
+    }).open();
   }
   async openProjectWizard(): Promise<void> {
     try { this.requireDirectory('projectDirectories'); this.requireDirectory('problemDirectories'); } catch (error) { new Notice(String(error)); return; }

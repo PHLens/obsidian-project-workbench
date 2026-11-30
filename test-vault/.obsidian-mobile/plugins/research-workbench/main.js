@@ -27,83 +27,6 @@ __export(main_exports, {
 module.exports = __toCommonJS(main_exports);
 var import_obsidian12 = require("obsidian");
 
-// src/model/data-scope.ts
-var DEFAULT_DATA_SCOPE = {
-  projectDirectories: [],
-  problemDirectories: [],
-  taskDirectories: [],
-  inputDirectories: [],
-  recordDirectories: []
-};
-function normalizeDirectoryList(value) {
-  const values = Array.isArray(value) ? value : value.split(",");
-  return [...new Set(values.map((item) => item.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean))];
-}
-function isPathInDirectories(path, directories) {
-  const normalizedPath = path.replace(/^\/+/, "");
-  return normalizeDirectoryList(directories).some((directory) => normalizedPath === directory || normalizedPath.startsWith(`${directory}/`));
-}
-function resolveDataScope(scope = {}) {
-  return {
-    projectDirectories: normalizeDirectoryList(scope.projectDirectories ?? DEFAULT_DATA_SCOPE.projectDirectories),
-    problemDirectories: normalizeDirectoryList(scope.problemDirectories ?? DEFAULT_DATA_SCOPE.problemDirectories),
-    taskDirectories: normalizeDirectoryList(scope.taskDirectories ?? DEFAULT_DATA_SCOPE.taskDirectories),
-    inputDirectories: normalizeDirectoryList(scope.inputDirectories ?? DEFAULT_DATA_SCOPE.inputDirectories),
-    recordDirectories: normalizeDirectoryList(scope.recordDirectories ?? DEFAULT_DATA_SCOPE.recordDirectories)
-  };
-}
-function allDataDirectories(scope = {}) {
-  const resolved = resolveDataScope(scope);
-  return normalizeDirectoryList([...resolved.projectDirectories, ...resolved.problemDirectories, ...resolved.taskDirectories, ...resolved.inputDirectories, ...resolved.recordDirectories]);
-}
-
-// src/model/types.ts
-function normalizeLink(value) {
-  if (typeof value !== "string") return null;
-  const match = value.match(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]/);
-  return (match?.[1] ?? value).replace(/\.md$/, "").trim() || null;
-}
-function linkMatches(value, path, notes) {
-  const normalized = normalizeLink(value);
-  if (!normalized) return false;
-  const base = path.replace(/\.md$/, "");
-  if (normalized === base || normalized === path) return true;
-  const target = notes.find((note) => note.path.replace(/\.md$/, "") === normalized || note.path.split("/").pop()?.replace(/\.md$/, "") === normalized);
-  return target?.path === path;
-}
-function resolveProblemScope(project, notes, options = {}) {
-  const dataScope = options.problemDirectories ? resolveDataScope(options) : void 0;
-  const problems = notes.filter((note) => note.frontmatter.type === "problem" && (!dataScope || isPathInDirectories(note.path, dataScope.problemDirectories)));
-  const direct = /* @__PURE__ */ new Set();
-  const explicit = Array.isArray(project.frontmatter.problems) ? project.frontmatter.problems : project.frontmatter.problems ? [project.frontmatter.problems] : [];
-  for (const problem of problems) {
-    if (explicit.some((value) => linkMatches(value, problem.path, notes))) direct.add(problem.path);
-  }
-  if (!direct.size) {
-    const researchQuestion = project.body ?? project.content;
-    for (const problem of problems) {
-      if (researchQuestion.includes(`[[${problem.path.replace(/\.md$/, "")}]]`) || researchQuestion.includes(`[[${problem.path.split("/").pop()?.replace(/\.md$/, "")}]]`)) direct.add(problem.path);
-    }
-  }
-  const scope = new Set(direct);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const problem of problems) {
-      if (scope.has(problem.path)) continue;
-      const up = problem.frontmatter.up;
-      for (const parent of scope) {
-        if (linkMatches(up, parent, notes)) {
-          scope.add(problem.path);
-          changed = true;
-          break;
-        }
-      }
-    }
-  }
-  return scope;
-}
-
 // src/ui/workbench-view.ts
 var import_obsidian10 = require("obsidian");
 
@@ -6441,6 +6364,83 @@ async function primeParsedNotes(files, keepGoing = () => true, yieldControl = ()
   return keepGoing();
 }
 
+// src/model/data-scope.ts
+var DEFAULT_DATA_SCOPE = {
+  projectDirectories: [],
+  problemDirectories: [],
+  taskDirectories: [],
+  inputDirectories: [],
+  recordDirectories: []
+};
+function normalizeDirectoryList(value) {
+  const values = Array.isArray(value) ? value : value.split(",");
+  return [...new Set(values.map((item) => item.trim().replace(/^\/+|\/+$/g, "")).filter(Boolean))];
+}
+function isPathInDirectories(path, directories) {
+  const normalizedPath = path.replace(/^\/+/, "");
+  return normalizeDirectoryList(directories).some((directory) => normalizedPath === directory || normalizedPath.startsWith(`${directory}/`));
+}
+function resolveDataScope(scope = {}) {
+  return {
+    projectDirectories: normalizeDirectoryList(scope.projectDirectories ?? DEFAULT_DATA_SCOPE.projectDirectories),
+    problemDirectories: normalizeDirectoryList(scope.problemDirectories ?? DEFAULT_DATA_SCOPE.problemDirectories),
+    taskDirectories: normalizeDirectoryList(scope.taskDirectories ?? DEFAULT_DATA_SCOPE.taskDirectories),
+    inputDirectories: normalizeDirectoryList(scope.inputDirectories ?? DEFAULT_DATA_SCOPE.inputDirectories),
+    recordDirectories: normalizeDirectoryList(scope.recordDirectories ?? DEFAULT_DATA_SCOPE.recordDirectories)
+  };
+}
+function allDataDirectories(scope = {}) {
+  const resolved = resolveDataScope(scope);
+  return normalizeDirectoryList([...resolved.projectDirectories, ...resolved.problemDirectories, ...resolved.taskDirectories, ...resolved.inputDirectories, ...resolved.recordDirectories]);
+}
+
+// src/model/types.ts
+function normalizeLink(value) {
+  if (typeof value !== "string") return null;
+  const match = value.match(/\[\[([^\]|#]+)(?:#[^\]|]+)?(?:\|[^\]]+)?\]\]/);
+  return (match?.[1] ?? value).replace(/\.md$/, "").trim() || null;
+}
+function linkMatches(value, path, notes) {
+  const normalized = normalizeLink(value);
+  if (!normalized) return false;
+  const base = path.replace(/\.md$/, "");
+  if (normalized === base || normalized === path) return true;
+  const target = notes.find((note) => note.path.replace(/\.md$/, "") === normalized || note.path.split("/").pop()?.replace(/\.md$/, "") === normalized);
+  return target?.path === path;
+}
+function resolveProblemScope(project, notes, options = {}) {
+  const dataScope = options.problemDirectories ? resolveDataScope(options) : void 0;
+  const problems = notes.filter((note) => note.frontmatter.type === "problem" && (!dataScope || isPathInDirectories(note.path, dataScope.problemDirectories)));
+  const direct = /* @__PURE__ */ new Set();
+  const explicit = Array.isArray(project.frontmatter.problems) ? project.frontmatter.problems : project.frontmatter.problems ? [project.frontmatter.problems] : [];
+  for (const problem of problems) {
+    if (explicit.some((value) => linkMatches(value, problem.path, notes))) direct.add(problem.path);
+  }
+  if (!direct.size) {
+    const researchQuestion = project.body ?? project.content;
+    for (const problem of problems) {
+      if (researchQuestion.includes(`[[${problem.path.replace(/\.md$/, "")}]]`) || researchQuestion.includes(`[[${problem.path.split("/").pop()?.replace(/\.md$/, "")}]]`)) direct.add(problem.path);
+    }
+  }
+  const scope = new Set(direct);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const problem of problems) {
+      if (scope.has(problem.path)) continue;
+      const up = problem.frontmatter.up;
+      for (const parent of scope) {
+        if (linkMatches(up, parent, notes)) {
+          scope.add(problem.path);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  return scope;
+}
+
 // src/model/inbox.ts
 var PROCESSED_STATES = ["processed"];
 function getInboxCounts(entries) {
@@ -6838,6 +6838,23 @@ function renderPropertyButton(container, options) {
   return button;
 }
 
+// src/model/project-focus.ts
+var MAX_PROJECT_FOCUS = 3;
+function updateProblemFocus(value, problemPath, focused, files) {
+  const current = stringLinks(value);
+  const matches = (link) => linkMatches(link, problemPath, files);
+  if (!focused) return current.filter((link) => !matches(link));
+  if (current.some(matches)) return current;
+  const unique = new Set(current.map((link) => {
+    const target = normalizeLink(link);
+    if (!target) return null;
+    const file = files.find((file2) => file2.path.replace(/\.md$/, "") === target || file2.path.split("/").pop()?.replace(/\.md$/, "") === target);
+    return file?.path ?? target;
+  }).filter(Boolean));
+  if (unique.size >= MAX_PROJECT_FOCUS) throw new Error(`\u6BCF\u4E2A\u9879\u76EE\u6700\u591A\u8BBE\u7F6E ${MAX_PROJECT_FOCUS} \u4E2A\u7126\u70B9\u95EE\u9898\uFF0C\u8BF7\u5148\u53D6\u6D88\u4E00\u4E2A\u7126\u70B9\u3002`);
+  return [...current, `[[${problemPath}]]`];
+}
+
 // src/ui/components/problem-card.ts
 var nextCardId = 0;
 function renderProblemCard(container, problem, actions, expanded = false) {
@@ -6905,6 +6922,9 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const footer = card.createDiv({ cls: "rw-problem-footer" });
   footer.createSpan({ cls: "rw-problem-last", text: problem.archived ? "\u5DF2\u5F52\u6863" : problem.lastUpdated ?? "\u5F85\u9996\u6B21\u6574\u7406" });
   const material = footer.createDiv({ cls: "rw-problem-material-actions" });
+  const focus = material.createEl("button", { cls: "rw-link-button rw-focus-toggle" + (problem.focus ? " is-active" : ""), text: problem.focus ? "\u2605 \u53D6\u6D88\u7126\u70B9" : "\u2606 \u8BBE\u4E3A\u7126\u70B9", type: "button", attr: { "aria-label": problem.focus ? "\u53D6\u6D88\u7126\u70B9" : "\u8BBE\u4E3A\u7126\u70B9", "aria-pressed": String(problem.focus), title: `\u6BCF\u4E2A\u9879\u76EE\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A\u7126\u70B9\u95EE\u9898` } });
+  focus.dataset.action = "toggle-focus";
+  focus.onclick = () => actions.toggleFocus(problem);
   const add = material.createEl("button", { cls: "rw-link-button", text: "\uFF0B \u6DFB\u52A0\u8D44\u6599", type: "button" });
   add.dataset.action = "add-material";
   add.onclick = () => actions.recordIdea({ problemPath: problem.path });
@@ -6913,7 +6933,7 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const secondary = footer.createEl("details", { cls: "rw-card-menu" });
   secondary.createEl("summary", { text: "\u66F4\u591A" });
   const menu = secondary.createDiv({ cls: "rw-row-menu" });
-  for (const [label, action] of [["\u7F16\u8F91", () => actions.edit(problem.path)], [problem.focus ? "\u53D6\u6D88\u7126\u70B9" : "\u8BBE\u4E3A\u7126\u70B9", () => actions.toggleFocus(problem)], ["\u5F52\u6863", () => actions.archive(problem.path)]]) {
+  for (const [label, action] of [["\u7F16\u8F91", () => actions.edit(problem.path)], ["\u5F52\u6863", () => actions.archive(problem.path)]]) {
     const button = menu.createEl("button", { text: label, type: "button", attr: { "aria-label": label } });
     button.onclick = () => {
       secondary.open = false;
@@ -6947,9 +6967,10 @@ function renderFocusPanel(container, snapshot, actions) {
   renderIcon(headingIcon, "flag");
   heading.createEl("strong", { text: "\u672C\u9636\u6BB5\u7126\u70B9" });
   const focused = snapshot.problems.filter((problem) => problem.focus);
+  heading.createSpan({ cls: "rw-focus-count rw-muted", text: `${focused.length} / ${MAX_PROJECT_FOCUS}`, attr: { "aria-label": `\u5DF2\u9009 ${focused.length} \u4E2A\u7126\u70B9\uFF0C\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A` } });
   if (!focused.length) {
     card.createEl("h3", { cls: "rw-focus-empty-title", text: "\u5C1A\u672A\u8BBE\u7F6E\u7126\u70B9" });
-    card.createEl("p", { text: "\u4ECE\u7814\u7A76\u95EE\u9898\u5217\u8868\u9009\u62E9\u4E00\u4E2A\u6216\u591A\u4E2A\u672C\u9636\u6BB5\u5173\u6CE8\u7684\u95EE\u9898\u3002" });
+    card.createEl("p", { text: `\u70B9\u51FB\u95EE\u9898\u5361\u7247\u4E0A\u7684\u201C\u8BBE\u4E3A\u7126\u70B9\u201D\uFF0C\u6BCF\u4E2A\u9879\u76EE\u6700\u591A\u9009\u62E9 ${MAX_PROJECT_FOCUS} \u4E2A\u3002` });
   } else for (const problem of focused) {
     card.createEl("h3", { text: problem.title });
     card.createEl("p", { text: problem.summary ?? problem.nextSteps[0] ?? "\u5F53\u524D\u7406\u89E3\u5F85\u8865\u5145" });
@@ -7671,6 +7692,7 @@ async function createProblemForProject(app, projectPath, input, directories = {}
   const project = await readTFile(app, projectPath);
   const projectRaw = await app.vault.read(project);
   const projectTitle = project.basename;
+  if (input.focus) updateProblemFocus(splitFrontmatter(projectRaw).frontmatter.focus_problems, problemPath, true, app.vault.getMarkdownFiles());
   const builtIn = '---\ntype: problem\ntags: [research, problem]\nproject: "[[' + projectTitle + ']]"\nstatus: ' + input.status + "\nstage: " + input.stage + "\nresearch_role: " + input.researchRole + "\n---\n# " + safe + "\n\n## Overview\n\n" + input.question + "\n\n## Next Step\n\n" + PROBLEM_REFERENCE_SECTION;
   const prepared = await prepareNote(app, templatePaths.problem, directories.problemDirectories?.[0] ?? "Problems", safe, { title: safe, name: safe, question: input.question, project: projectTitle, projectPath, problem: safe, problemPath, status: input.status, stage: input.stage, researchRole: input.researchRole, date: localDate(), goal: "", content: "" }, builtIn, { type: "problem", project: "[[" + projectTitle + "]]", status: input.status, stage: input.stage, research_role: input.researchRole });
   const content = prepared.interactiveProblem ? fillProblemOverview(prepared.content, input.question) : prepared.content;
@@ -7683,8 +7705,7 @@ async function createProblemForProject(app, projectPath, input, directories = {}
       const link = "[[" + safe + "]]";
       frontmatter.problems = [.../* @__PURE__ */ new Set([...current, link])];
       if (input.focus) {
-        const focus = Array.isArray(frontmatter.focus_problems) ? frontmatter.focus_problems.filter((value) => typeof value === "string") : [];
-        frontmatter.focus_problems = [.../* @__PURE__ */ new Set([...focus, link])];
+        frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, true, app.vault.getMarkdownFiles());
       }
     };
     await writeFrontmatterWithExpectedHash(app, projectPath, sha256(projectRaw), links);
@@ -7718,8 +7739,7 @@ async function linkExistingProblemToProject(app, projectPath, problemPath, optio
     const link = "[[" + (problemPath.split("/").pop()?.replace(/\.md$/, "") ?? problemPath) + "]]";
     frontmatter.problems = [.../* @__PURE__ */ new Set([...current, link])];
     if (options.focus) {
-      const focus = Array.isArray(frontmatter.focus_problems) ? frontmatter.focus_problems.filter((value) => typeof value === "string") : [];
-      frontmatter.focus_problems = [.../* @__PURE__ */ new Set([...focus, link])];
+      frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, true, app.vault.getMarkdownFiles());
     }
   });
 }
@@ -7850,6 +7870,10 @@ var AssociateProblemModal = class extends import_obsidian5.Modal {
     super(app);
     this.problems = problems;
     this.submit = submit;
+    __publicField(this, "saving", false);
+  }
+  close() {
+    if (!this.saving) super.close();
   }
   onOpen() {
     this.contentEl.addClass("rw-modal-form");
@@ -7860,15 +7884,34 @@ var AssociateProblemModal = class extends import_obsidian5.Modal {
     const focus = focusField.createEl("input", { type: "checkbox" });
     const label = focusField.createEl("label", { cls: "rw-form-label", text: "\u540C\u65F6\u8BBE\u4E3A\u672C\u9636\u6BB5\u7126\u70B9" });
     label.prepend(focus);
-    focusField.createEl("small", { cls: "rw-form-description", text: "\u52FE\u9009\u540E\uFF0C\u8FD9\u4E2A\u95EE\u9898\u4F1A\u51FA\u73B0\u5728\u5F53\u524D\u9636\u6BB5\u7126\u70B9\u533A\u57DF\u3002" });
+    focusField.createEl("small", { cls: "rw-form-description", text: `\u52FE\u9009\u540E\uFF0C\u8FD9\u4E2A\u95EE\u9898\u4F1A\u51FA\u73B0\u5728\u5F53\u524D\u9636\u6BB5\u7126\u70B9\u533A\u57DF\uFF1B\u6BCF\u4E2A\u9879\u76EE\u6700\u591A ${MAX_PROJECT_FOCUS} \u4E2A\u3002` });
+    const error = this.contentEl.createDiv({ cls: "rw-form-error" });
+    error.setAttribute("role", "alert");
     const button = this.contentEl.createEl("button", { cls: "mod-cta rw-modal-button", text: "\u5173\u8054\u5230\u5F53\u524D\u9879\u76EE" });
     button.onclick = async () => {
+      if (this.saving) return;
+      error.setText("");
       if (!select.value) {
-        new import_obsidian5.Notice("\u6CA1\u6709\u53EF\u5173\u8054\u7684\u95EE\u9898\u3002");
+        error.setText("\u6CA1\u6709\u53EF\u5173\u8054\u7684\u95EE\u9898\u3002");
         return;
       }
-      await this.submit(select.value, focus.checked);
-      this.close();
+      this.saving = true;
+      const controls = [select, focus, button];
+      controls.forEach((control) => {
+        control.disabled = true;
+      });
+      try {
+        await this.submit(select.value, focus.checked);
+        this.saving = false;
+        this.close();
+      } catch (reason) {
+        error.setText(reason instanceof Error ? reason.message : String(reason));
+      } finally {
+        this.saving = false;
+        controls.forEach((control) => {
+          control.disabled = false;
+        });
+      }
     };
   }
   onClose() {
@@ -8846,6 +8889,14 @@ function restoreWorkbenchLocation(value, fallback) {
   return next;
 }
 
+// src/ui/project-focus-writes.ts
+function setProjectProblemFocus(app, projectPath, problemPath, focused, expectedHash) {
+  const files = app.vault.getMarkdownFiles();
+  return writeFrontmatterWithExpectedHash(app, projectPath, expectedHash, (frontmatter) => {
+    frontmatter.focus_problems = updateProblemFocus(frontmatter.focus_problems, problemPath, focused, files);
+  });
+}
+
 // src/ui/workbench-view.ts
 var VIEW_TYPE_RESEARCH_WORKBENCH = "research-workbench";
 var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
@@ -9304,17 +9355,13 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     if (file instanceof import_obsidian10.TFile) await this.app.workspace.getLeaf("tab").openFile(file);
   }
   async toggleFocus(problemPath, currentlyFocused) {
-    const project = this.app.vault.getAbstractFileByPath(this.projectPath);
+    const projectPath = this.projectPath;
+    const project = this.app.vault.getAbstractFileByPath(projectPath);
     if (!(project instanceof import_obsidian10.TFile)) return;
-    const raw = await this.app.vault.read(project);
     try {
-      await writeFrontmatterWithExpectedHash(this.app, this.projectPath, sha256(raw), (frontmatter) => {
-        const current = stringLinks(frontmatter.focus_problems);
-        const notes = parseNotes(this.cachedFiles ?? []);
-        const matches = (value) => linkMatches(value, problemPath, notes);
-        frontmatter.focus_problems = currentlyFocused ? current.filter((value) => !matches(value)) : current.some(matches) ? current : [...current, `[[${problemPath}]]`];
-      });
-      await this.refresh();
+      const raw = await this.app.vault.read(project);
+      await setProjectProblemFocus(this.app, projectPath, problemPath, !currentlyFocused, sha256(raw));
+      await this.refreshAffected(projectPath);
     } catch (error) {
       new import_obsidian10.Notice(String(error));
     }
@@ -9416,15 +9463,12 @@ var ResearchWorkbenchView = class extends import_obsidian10.ItemView {
     const files = this.cachedFiles ?? [];
     const current = new Set(this.snapshot?.problems.map((problem) => problem.path) ?? []);
     const candidates = getUnassociatedProblemCandidates(files, current, this.dataScope.problemDirectories);
+    const projectPath = this.projectPath;
     new AssociateProblemModal(this.app, candidates, async (problemPath, focus) => {
-      const project = this.app.vault.getAbstractFileByPath(this.projectPath);
-      if (!(project instanceof import_obsidian10.TFile)) return;
-      try {
-        await linkExistingProblemToProject(this.app, this.projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)) });
-        await this.refresh();
-      } catch (error) {
-        new import_obsidian10.Notice(String(error));
-      }
+      const project = this.app.vault.getAbstractFileByPath(projectPath);
+      if (!(project instanceof import_obsidian10.TFile)) throw new Error("\u9879\u76EE\u7B14\u8BB0\u5DF2\u4E0D\u5B58\u5728\u3002");
+      await linkExistingProblemToProject(this.app, projectPath, problemPath, { focus, expectedHash: sha256(await this.app.vault.read(project)) });
+      await this.refreshAffected(projectPath);
     }).open();
   }
   async openProjectWizard() {

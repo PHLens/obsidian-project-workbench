@@ -1,6 +1,7 @@
 import type { ProblemSummary } from '../../model/types';
 import type { WorkbenchActions } from './workbench-shell';
 import { renderPropertyButton } from './property-button';
+import { MAX_PROJECT_FOCUS } from '../../model/project-focus';
 
 let nextCardId = 0;
 export function renderProblemCard(container: HTMLElement, problem: ProblemSummary, actions: WorkbenchActions, expanded = false): HTMLElement {
@@ -58,11 +59,13 @@ export function renderProblemCard(container: HTMLElement, problem: ProblemSummar
   const footer = card.createDiv({ cls: 'rw-problem-footer' });
   footer.createSpan({ cls: 'rw-problem-last', text: problem.archived ? '已归档' : problem.lastUpdated ?? '待首次整理' });
   const material = footer.createDiv({ cls: 'rw-problem-material-actions' });
+  const focus = material.createEl('button', { cls: 'rw-link-button rw-focus-toggle' + (problem.focus ? ' is-active' : ''), text: problem.focus ? '★ 取消焦点' : '☆ 设为焦点', type: 'button', attr: { 'aria-label': problem.focus ? '取消焦点' : '设为焦点', 'aria-pressed': String(problem.focus), title: `每个项目最多 ${MAX_PROJECT_FOCUS} 个焦点问题` } });
+  focus.dataset.action = 'toggle-focus'; focus.onclick = () => actions.toggleFocus(problem);
   const add = material.createEl('button', { cls: 'rw-link-button', text: '＋ 添加资料', type: 'button' }); add.dataset.action = 'add-material'; add.onclick = () => actions.recordIdea({ problemPath: problem.path });
   const show = material.createEl('button', { cls: 'rw-link-button', text: '查看资料', type: 'button' }); show.onclick = () => actions.viewMaterial('problem', problem.path);
   const secondary = footer.createEl('details', { cls: 'rw-card-menu' }); secondary.createEl('summary', { text: '更多' });
   const menu = secondary.createDiv({ cls: 'rw-row-menu' });
-  for (const [label, action] of [['编辑', () => actions.edit(problem.path)], [problem.focus ? '取消焦点' : '设为焦点', () => actions.toggleFocus(problem)], ['归档', () => actions.archive(problem.path)]] as const) {
+  for (const [label, action] of [['编辑', () => actions.edit(problem.path)], ['归档', () => actions.archive(problem.path)]] as const) {
     const button = menu.createEl('button', { text: label, type: 'button', attr: { 'aria-label': label } }); button.onclick = () => { secondary.open = false; action(); };
   }
   return card;

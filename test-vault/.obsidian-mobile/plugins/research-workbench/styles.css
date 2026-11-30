@@ -9,6 +9,8 @@
 .research-workbench.rw-shell button.rw-brand:hover strong { color:var(--rw-accent); }
 .rw-page-navigation { display:flex; flex-wrap:wrap; gap:6px; margin-right:8px; }
 .rw-page-navigation button:disabled { opacity:.4; cursor:default; }
+.research-workbench.rw-shell .rw-focus-toggle.is-active { color:var(--rw-accent); font-weight:600; }
+.rw-focus-count { margin-left:auto; font-size:12px; white-space:nowrap; }
 .rw-brand-icon, .rw-project-mark { display:inline-grid; place-items:center; color: var(--text-on-accent); background: var(--rw-accent); border-radius: 9px; }
 .rw-brand-icon { width: 28px; height: 28px; font-size: 17px; }
 .rw-search-wrap { position:relative; }

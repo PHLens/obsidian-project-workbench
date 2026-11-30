@@ -20,7 +20,7 @@ export function normalizeLink(value: unknown): string | null {
   return (match?.[1] ?? value).replace(/\.md$/, '').trim() || null;
 }
 
-export function linkMatches(value: unknown, path: string, notes: Note[]): boolean {
+export function linkMatches(value: unknown, path: string, notes: Array<{ path: string }>): boolean {
   const normalized = normalizeLink(value);
   if (!normalized) return false;
   const base = path.replace(/\.md$/, '');
