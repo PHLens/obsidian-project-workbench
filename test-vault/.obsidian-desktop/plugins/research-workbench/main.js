@@ -7517,7 +7517,7 @@ async function createConfiguredNote(app, templatePath, directory, filename, vari
 }
 
 // src/ui/vault-writes.ts
-var PROBLEM_REFERENCE_SECTION = ["## Reference", "", "```dataview", "LIST", "WHERE contains(problems, this.file.link)", "SORT file.mtime DESC", "```", ""].join("\n");
+var PROBLEM_REFERENCE_SECTION = ["## Reference", "", "```dataview", "LIST", 'WHERE contains(problems, this.file.link) AND type != "project"', "SORT file.mtime DESC", "```", ""].join("\n");
 function sha256(text) {
   let hash = 2166136261;
   for (let i = 0; i < text.length; i++) {
@@ -9560,7 +9560,7 @@ var ResearchWorkbenchSettingTab = class extends import_obsidian11.PluginSettingT
     directorySetting("\u8FDB\u5C55\u8BB0\u5F55\u76EE\u5F55", "\u53EA\u8BFB\u53D6\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u65E5\u671F\u8BB0\u5F55\u3002", "recordDirectories", plugin.settings.recordDirectories);
     new import_obsidian11.Setting(this.containerEl).setName("\u8D44\u6599\u4FDD\u5B58\u76EE\u5F55").setHeading();
     for (const [kind, name] of [["paper", "\u8BBA\u6587\u4FDD\u5B58\u76EE\u5F55"], ["idea", "\u60F3\u6CD5\u4FDD\u5B58\u76EE\u5F55"], ["note", "\u7B14\u8BB0\u4FDD\u5B58\u76EE\u5F55"]]) {
-      directorySetting(name, "Vault \u6839\u76EE\u5F55\u4E0B\u5DF2\u5B58\u5728\u7684\u76F8\u5BF9\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\uFF0C\u5F55\u5165\u65F6\u53EF\u5207\u6362\u3002\u7559\u7A7A\u6CBF\u7528\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u3002", kind, capture[kind]);
+      directorySetting(name, "\u8BFB\u53D6\u3001\u76D1\u542C\u5E76\u7EDF\u8BA1\u8FD9\u4E9B\u76EE\u5F55\u4E2D\u7684\u8D44\u6599\u3002\u586B\u5199 Vault \u6839\u76EE\u5F55\u4E0B\u5DF2\u5B58\u5728\u7684\u76F8\u5BF9\u76EE\u5F55\uFF0C\u591A\u4E2A\u76EE\u5F55\u7528\u9017\u53F7\u5206\u9694\uFF1B\u7B2C\u4E00\u9879\u4E3A\u9ED8\u8BA4\u4FDD\u5B58\u4F4D\u7F6E\uFF0C\u5F55\u5165\u65F6\u53EF\u5207\u6362\u3002\u7559\u7A7A\u6CBF\u7528\u8D44\u6599\u9ED8\u8BA4\u76EE\u5F55\u3002", kind, capture[kind]);
     }
     const error = this.containerEl.createDiv({ cls: "rw-form-error" });
     error.setAttribute("role", "alert");

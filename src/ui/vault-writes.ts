@@ -7,7 +7,7 @@ export interface WriteResult { path: string; changed: boolean; oldHash: string; 
 export interface ProjectBundleText { projectPath: string; problemPath: string; project: string; problem: string; }
 export interface DataDirectories { projectDirectories?: string[]; problemDirectories?: string[]; taskDirectories?: string[]; inputDirectories?: string[]; }
 type CreationTemplatePaths = Partial<TemplatePaths>;
-const PROBLEM_REFERENCE_SECTION = ['## Reference', '', '```dataview', 'LIST', 'WHERE contains(problems, this.file.link)', 'SORT file.mtime DESC', '```', ''].join('\n');
+const PROBLEM_REFERENCE_SECTION = ['## Reference', '', '```dataview', 'LIST', 'WHERE contains(problems, this.file.link) AND type != "project"', 'SORT file.mtime DESC', '```', ''].join('\n');
 export function sha256(text: string): string { let hash = 2166136261; for (let i = 0; i < text.length; i++) { hash ^= text.charCodeAt(i); hash = Math.imul(hash, 16777619); } return (hash >>> 0).toString(16).padStart(8, '0'); }
 export function assertExpectedHash(current: string, expectedHash: string): void { if (sha256(current) !== expectedHash) throw new Error('文件冲突：内容已被外部修改，请重新加载后重试。'); }
 export function validateMarkdownPath(path: string): void { if (!path.endsWith('.md') || path.split('/').some((part) => !part || part === '..' || part.startsWith('.obsidian'))) throw new Error('只能写入 Vault 内的 Markdown 文件'); }

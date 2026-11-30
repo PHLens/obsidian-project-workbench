@@ -39,7 +39,7 @@ export class ResearchWorkbenchSettingTab extends PluginSettingTab {
     directorySetting('进展记录目录', '只读取这些目录中的日期记录。', 'recordDirectories', plugin.settings.recordDirectories);
     new Setting(this.containerEl).setName('资料保存目录').setHeading();
     for (const [kind, name] of [['paper', '论文保存目录'], ['idea', '想法保存目录'], ['note', '笔记保存目录']] as const) {
-      directorySetting(name, 'Vault 根目录下已存在的相对目录，多个目录用逗号分隔；第一项为默认，录入时可切换。留空沿用资料默认目录。', kind, capture[kind]);
+      directorySetting(name, '读取、监听并统计这些目录中的资料。填写 Vault 根目录下已存在的相对目录，多个目录用逗号分隔；第一项为默认保存位置，录入时可切换。留空沿用资料默认目录。', kind, capture[kind]);
     }
     const error = this.containerEl.createDiv({ cls: 'rw-form-error' }); error.setAttribute('role', 'alert');
     const message = this.containerEl.createDiv(); message.setAttribute('role', 'status');

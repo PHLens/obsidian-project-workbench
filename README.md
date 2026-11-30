@@ -61,6 +61,8 @@ Destination folders must already exist. Absolute paths, traversal, empty path se
 
 The workbench reads Markdown only in the configured directories. Material scope includes the default-material directories and all explicit per-type destinations. Empty directory lists disable the corresponding category; materials remain enabled when any default or per-type root is configured. Search and panel changes use the loaded snapshot; changes outside the configured directories do not schedule a reload. Reordering destinations changes creation defaults without reloading note data.
 
+Include classification destinations in the material directory settings to keep moved records in the workbench and its counts. These settings control both creation destinations and the read/watch scope. Records retain their explicit pending/processed metadata after a move; the notification badge counts pending reviews.
+
 Settings are stored by Obsidian in `<config-dir>/plugins/research-workbench/data.json`, where `<config-dir>` is the vault's active configuration directory. The same location applies to separate desktop and mobile configuration directories. Keep this file local to the vault; distribute only `main.js`, `manifest.json`, and `styles.css` when updating the plugin. Updates preserve existing settings.
 
 ## Custom creation templates
@@ -95,7 +97,7 @@ Inline selectors show all available choices before typing. The full problem edit
 
 The workbench title and icon return to the current project home. Header **Back** and **Forward** controls restore visited pages, selected projects, material scopes, search/filter values, and scroll positions using the loaded snapshot. Page state also participates in Obsidian view navigation.
 
-Built-in problem notes include a Dataview list under **Reference**. It lists notes whose `problems` property contains the current problem link, across all Vault directories. Rendering this list requires the Dataview plugin.
+Built-in problem notes include a Dataview list under **Reference**. It lists notes whose `problems` property contains the current problem link, across all Vault directories, and excludes notes with `type: project`. Rendering this list requires the Dataview plugin.
 
 ## Adjustable columns and problem cards
 
