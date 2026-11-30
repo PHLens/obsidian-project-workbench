@@ -1,3 +1,5 @@
+import { normalizeReasoning, hasReasoning, renderReasoning, readReasoning, readReasoningRevisions, type ResearchReasoning, type ReasoningRevision } from './research-reasoning';
+import { scanMarkdownLines as lines, markdownHeading as heading, markdownHeadingText as headingText, type MarkdownLine as Line } from './markdown-structure';
 import type { VaultFile } from './types';
 import { normalizeLink } from './types';
 import { resolveAssociationPath } from './inbox';
@@ -5,39 +7,21 @@ import { resolveAssociationPath } from './inbox';
 export interface ProgressReference { path: string; title: string; }
 export interface ProgressDraft {
   id: string; date: string; time: string; title: string; body: string;
-  project?: ProgressReference; problem?: ProgressReference;
+  project?: ProgressReference; problem?: ProgressReference; reasoning?: ResearchReasoning; reasoningOrigin?: string; planSource?: string;
 }
 export interface ProgressEntry {
   id?: string; date?: string; time?: string; title: string; body: string; heading: string;
   path: string; line: number; start: number; end: number; links: string[];
-  projectPath?: string; problemPath?: string; group?: string; explicitAssociations: boolean;
+  projectPath?: string; problemPath?: string; group?: string; blockId?: string; reasoning?: ResearchReasoning; reasoningIssue?: string; reasoningUpdatedAt?: string; reasoningRevisions?: ReasoningRevision[]; reasoningOrigin?: string; planSource?: string; explicitAssociations: boolean;
 }
-interface Line { text: string; raw: string; start: number; end: number; line: number; plain: boolean; outside: boolean; openAfter: boolean; }
+
 interface Section { start: number; end: number; name: string; }
 const aliases = ['Research', 'TIL', '研究记录', 'Research Delta'];
 const oneLine = (value: string) => value.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
 const clean = (value: string) => value.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/(?:\n[ \t]*)+$/, '');
-const heading = (row: Line) => row.plain ? /^ {0,3}(#{1,6})[ \t]+(.+?)[ \t]*$/.exec(row.text) : null;
-const headingText = (match: RegExpExecArray) => match[2].replace(/[ \t]+#+[ \t]*$/, '');
 const links = (text: string) => [...new Set([...lines(text).filter(row => row.plain).map(row => row.text.replace(/(`+)[\s\S]*?\1/g, '')).join('\n').matchAll(/!?\[\[([^\]\r\n]+)\]\]/g)].map(match => normalizeLink(match[0])).filter((value): value is string => !!value))];
 const cache = new WeakMap<VaultFile, { content: string; section: string; entries: ProgressEntry[] }>();
 
-function lines(content: string, frontmatter = true): Line[] {
-  let offset = 0, fence = '', comment = false, yaml = frontmatter && (content.startsWith('---\n') || content.startsWith('---\r\n'));
-  return (content.match(/[^\n]*(?:\n|$)/g) ?? []).filter(Boolean).map((raw, line) => {
-    const text = raw.replace(/\r?\n$/, '');
-    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(text);
-    const outside = !yaml && !fence && !comment;
-    const plain = outside && !marker && !/^\s*<!--/.test(text);
-    if (yaml) { if (line > 0 && /^---[ \t]*$/.test(text)) yaml = false; }
-    else if (!comment && marker) {
-      if (!fence) fence = marker[1];
-      else if (marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = '';
-    } else if (!fence && (comment || /^\s*<!--/.test(text))) comment = !text.includes('-->');
-    const start = offset; offset += raw.length;
-    return { text, raw, start, end: offset, line, plain, outside, openAfter: !!fence || comment || yaml };
-  });
-}
 
 function sectionName(value: string): string {
   const name = value.trim();
@@ -86,7 +70,7 @@ function metadata(rows: Line[], hasHeader: boolean): { value: Record<string, unk
   const index = rows.findIndex((row, index) => index >= (hasHeader ? 1 : 0) && !!row.text.trim());
   const row = rows[index];
   if (!row?.outside) return undefined;
-  const value = /^<!-- workbench-progress (\{.*\}) -->[ \t]*$/.exec(row.text)?.[1];
+  const value = /^ {0,3}<!-- workbench-progress (\{.*\}) -->[ \t]*$/.exec(row.text)?.[1];
   try {
     const parsed = value ? JSON.parse(value) : undefined;
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) && typeof parsed.id === 'string' ? { value: parsed, index } : undefined;
@@ -110,7 +94,7 @@ export function parseProgressEntries(file: VaultFile, section = 'Research'): Pro
   const finish = (end: number) => {
     if (!current) return;
     const raw = file.content.slice(current.row.start, end), rawRows = lines(raw, false);
-    const marker = current.level === 4 ? metadata(rawRows, true) : undefined, meta = marker?.value;
+    const marker = metadata(rawRows, true), meta = marker?.value;
     let last = rawRows.length - 1; while (last >= 0 && !rawRows[last].text.trim()) last--;
     const terminal = last >= 0 && rawRows[last].plain ? /^\^(wb-progress-([A-Za-z0-9-]+)|rd-[A-Za-z0-9-]+)[ \t]*$/.exec(rawRows[last].text) : null;
     const bodyRows = rawRows.filter((_row, index) => !(current!.level && index === 0) && index !== marker?.index && !(terminal && index === last));
@@ -122,12 +106,15 @@ export function parseProgressEntries(file: VaultFile, section = 'Research'): Pro
       if (projectLink) body = clean(body.slice(first.length));
     }
     const groupLink = /^\[\[[^\]\r\n]+\]\]$/.test(current.group) ? current.group : undefined;
+    const id = meta && typeof meta.id === 'string' ? meta.id : terminal ? terminal[2] ?? terminal[1] : !current.level ? /\^(rd-[A-Za-z0-9-]+)[ \t]*$/.exec(current.row.text)?.[1] : undefined;
+    let reasoning: ResearchReasoning | undefined, reasoningIssue: string | undefined;
+    if (id) { try { const block = readReasoning(body, id); if (block) { reasoning = block.reasoning; body = clean(body.slice(0, block.start) + body.slice(block.end)); } } catch { reasoningIssue = '推理区块需检查'; } }
     const time = /^(\d{2}:\d{2})/.exec(current.text)?.[1];
-    const title = meta && typeof meta.title === 'string' ? meta.title : current.text.replace(/^\d{2}:\d{2}(?: \(\d+\))?(?: · )?/, '').replace(/^[-*+]\s+/, '').trim();
+    const title = meta && meta.associationMode !== 'legacy' && typeof meta.title === 'string' ? meta.title : current.text.replace(/^\d{2}:\d{2}(?: \(\d+\))?(?: · )?/, '').replace(/^[-*+]\s+/, '').trim();
     const date = meta && typeof meta.date === 'string' && validDate(meta.date) ? meta.date : file.path.match(/(?:^|\/)(\d{4}-\d{2}-\d{2})\.md$/)?.[1];
     const inlineId = !current.level ? /\^(rd-[A-Za-z0-9-]+)[ \t]*$/.exec(current.row.text)?.[1] : undefined;
-    entries.push({ path: file.path, id: meta && typeof meta.id === 'string' ? meta.id : terminal ? terminal[2] ?? terminal[1] : inlineId, date, time, title, body, heading: current.level ? current.text : '', line: current.row.line, start: current.row.start, end, group: current.group || undefined,
-      links: links(current.group + '\n' + raw), explicitAssociations: !!meta,
+    entries.push({ path: file.path, id: id ?? inlineId, blockId: terminal?.[1] ?? inlineId, reasoning, reasoningIssue, reasoningUpdatedAt: typeof meta?.reasoningUpdatedAt === 'string' ? meta.reasoningUpdatedAt : undefined, reasoningRevisions: readReasoningRevisions(meta?.reasoningRevisions), reasoningOrigin: typeof meta?.reasoningOrigin === 'string' ? meta.reasoningOrigin : undefined, planSource: typeof meta?.planSource === 'string' ? meta.planSource : undefined, date, time, title, body, heading: current.level ? current.text : '', line: current.row.line, start: current.row.start, end, group: current.group || undefined,
+      links: links(current.group + '\n' + raw), explicitAssociations: !!meta && meta.associationMode !== 'legacy',
       projectPath: structuredAssociation(meta?.project, projectLink ?? (!meta?.problem ? groupLink : undefined)),
       problemPath: structuredAssociation(meta?.problem, groupLink) });
     current = undefined;
@@ -160,7 +147,7 @@ export function appendProgressRecord(raw: string, draft: ProgressDraft, section 
   const samePath = (left?: string, right?: string) => left === right || !!left && !!right && resolveAssociationPath(left, context) === right;
   const existing = parseProgressEntries({ path: '', content: raw }, name).find(entry => entry.id === draft.id);
   if (existing) {
-    if (existing.body !== body || existing.title !== title || existing.date !== draft.date || existing.time !== draft.time || !samePath(existing.projectPath, draft.project?.path) || !samePath(existing.problemPath, draft.problem?.path)) throw new Error('这条记录已保存，内容已变化；请打开原文修改。');
+    if (existing.body !== body || existing.title !== title || existing.date !== draft.date || existing.time !== draft.time || !samePath(existing.projectPath, draft.project?.path) || !samePath(existing.problemPath, draft.problem?.path) || JSON.stringify(normalizeReasoning(existing.reasoning)) !== JSON.stringify(normalizeReasoning(draft.reasoning))) throw new Error('这条记录已保存，内容已变化；请打开原文修改。');
     return { content: raw, entry: existing };
   }
   const eol = raw.includes('\r\n') ? '\r\n' : '\n';
@@ -187,8 +174,8 @@ export function appendProgressRecord(raw: string, draft: ProgressDraft, section 
   const base = draft.time + (title ? ' · ' + title : '');
   const headings = new Set(rows.flatMap(row => { const match = heading(row); return match ? [headingText(match)] : []; }));
   let entryHeading = base, suffix = 1; while (headings.has(entryHeading)) entryHeading = base + ' (' + (++suffix) + ')';
-  const meta = JSON.stringify({ id: draft.id, date: draft.date, time: draft.time, title, project: draft.project?.path ?? '', problem: draft.problem?.path ?? '' }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
-  const entry = ['#### ' + entryHeading, '', '<!-- workbench-progress ' + meta + ' -->', ...(draft.project ? ['项目：' + wiki(draft.project), ''] : []), body, '', '^wb-progress-' + draft.id].join('\n');
+  const meta = JSON.stringify({ id: draft.id, date: draft.date, time: draft.time, title, project: draft.project?.path ?? '', problem: draft.problem?.path ?? '', ...(hasReasoning(draft.reasoning) ? { reasoningOrigin: draft.reasoningOrigin ?? 'capture', ...(draft.planSource ? { planSource: draft.planSource } : {}) } : {}) }).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+  const entry = ['#### ' + entryHeading, '', '<!-- workbench-progress ' + meta + ' -->', ...(draft.project ? ['项目：' + wiki(draft.project), ''] : []), body, ...(hasReasoning(draft.reasoning) ? ['', renderReasoning(draft.reasoning!, draft.id)] : []), '', '^wb-progress-' + draft.id].join('\n');
   const content = insert(raw, offset, (target ? '' : '### ' + groupName + '\n\n') + entry);
   const parsed = parseProgressEntries({ path: '', content }, name).find(entry => entry.id === draft.id);
   if (!parsed) throw new Error('无法定位新记录，未保存。');
@@ -209,4 +196,56 @@ export function cleanOptionalProgressSections(body: string): string {
     for (const next of rows.slice(index + 1)) { const boundary = heading(next); if (boundary && boundary[1].length <= 4) break; if (next.text.trim()) return true; }
     return false;
   }).map(row => row.raw).join(''));
+}
+
+export interface ProgressIdentity { id?: string; heading?: string; group?: string; body?: string; line?: number; }
+export function findProgressEntry(entries: ProgressEntry[], source: ProgressIdentity, strict = false): ProgressEntry | undefined {
+  let matches = source.id ? entries.filter(entry => entry.id === source.id) : entries.filter(entry => entry.heading === (source.heading ?? ''));
+  if (!source.id) {
+    const group = matches.filter(entry => (entry.group ?? '') === (source.group ?? '')); if (group.length) matches = group;
+    const unchanged = typeof source.body === 'string' ? matches.filter(entry => entry.body === source.body) : [];
+    if (unchanged.length) matches = unchanged;
+    else if (strict) return undefined;
+  }
+  if (matches.length > 1) throw new Error('存在重名记录，无法确定原文位置；请先在原文区分。');
+  return matches[0];
+}
+export function annotateProgressEntry(file: VaultFile, expected: ProgressEntry, value: ResearchReasoning, options: { id?: string; at: string }, section = 'Research'): { content: string; entry: ProgressEntry } {
+  const entry = findProgressEntry(parseProgressEntries(file, section), expected, true);
+  if (!entry) throw new Error('记录已变化或删除，请重新打开后重试。');
+  const state = (entry: ProgressEntry) => JSON.stringify([entry.body, entry.heading, entry.group, entry.date, entry.time, entry.title, entry.projectPath, entry.problemPath, normalizeReasoning(entry.reasoning)]);
+  if (state(entry) !== state(expected)) throw new Error('记录已变化，请重新打开后重试；输入已保留。');
+  if (entry.reasoningIssue) throw new Error(entry.reasoningIssue + '，请先检查原文。');
+  const reasoning = normalizeReasoning(value), oldReasoning = normalizeReasoning(entry.reasoning);
+  if (entry.id && entry.blockId && JSON.stringify(reasoning) === JSON.stringify(oldReasoning)) return { content: file.content, entry };
+  const id = entry.id ?? options.id;
+  if (!id || !/^[A-Za-z0-9-]{6,80}$/.test(id)) throw new Error('记录标识无效。');
+  const eol = file.content.includes('\r\n') ? '\r\n' : '\n';
+  let chunk = file.content.slice(entry.start, entry.end);
+  const owned = readReasoning(chunk, id);
+  if (owned) chunk = chunk.slice(0, owned.start) + chunk.slice(owned.end);
+  let rows = lines(chunk, false); const marker = metadata(rows, true);
+  const revisions = readReasoningRevisions(marker?.value.reasoningRevisions);
+  if (hasReasoning(oldReasoning) && JSON.stringify(oldReasoning) !== JSON.stringify(reasoning)) revisions.push({ at: options.at, reasoning: oldReasoning });
+  const meta: Record<string, unknown> = { ...(marker?.value ?? {}), id, date: entry.date, reasoningUpdatedAt: options.at, reasoningOrigin: 'supplement', ...(revisions.length ? { reasoningRevisions: revisions } : {}) };
+  if (!entry.explicitAssociations) meta.associationMode = 'legacy';
+  const serialized = '<!-- workbench-progress ' + JSON.stringify(meta).replace(/</g, '\\u003c').replace(/>/g, '\\u003e') + ' -->';
+  if (marker) {
+    const row = rows[marker.index], indent = /^ */.exec(row.text)![0]; chunk = chunk.slice(0, row.start) + indent + serialized + row.raw.slice(row.text.length) + chunk.slice(row.end);
+  } else {
+    const first = rows[0], prefix = chunk.slice(0, first.end);
+    chunk = prefix + (prefix.endsWith('\n') ? '' : eol) + (entry.heading ? '' : '  ') + serialized + eol + chunk.slice(first.end);
+  }
+  const data = renderReasoning(reasoning, id).replace(/\r?\n/g, eol);
+  rows = lines(chunk, false);
+  const terminal = entry.blockId ? rows.find(row => row.plain && row.text.trim() === '^' + entry.blockId) : undefined;
+  const offset = terminal?.start ?? chunk.length;
+  if (data) {
+    const before = chunk.slice(0, offset); chunk = before + (before.endsWith(eol + eol) ? '' : eol + eol) + data + eol + eol + chunk.slice(offset);
+  }
+  if (!entry.blockId) chunk += (chunk.endsWith(eol + eol) ? '' : eol + eol) + '^wb-progress-' + id + eol + eol;
+  const content = file.content.slice(0, entry.start) + chunk + file.content.slice(entry.end);
+  const updated = findProgressEntry(parseProgressEntries({ path: file.path, content }, section), { id });
+  if (!updated || updated.body !== expected.body) throw new Error('无法安全保留原记录正文，未保存。');
+  return { content, entry: updated };
 }

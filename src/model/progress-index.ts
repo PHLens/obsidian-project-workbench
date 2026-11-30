@@ -28,7 +28,7 @@ export function projectProgressRecords(files: VaultFile[], projectPath: string, 
       if (!date) continue;
       const first = entry.body.split('\n').map(line => line.trim()).find(line => line && !/^(?:```|~~~)/.test(line)) ?? '研究进展';
       const title = entry.title || first.replace(/^#{1,6}\s+/, '').slice(0, 100);
-      result.push({ path: file.path, title, date, time: entry.time, entryId: entry.id, heading: entry.heading, recordGroup: entry.group, line: entry.line, body: entry.body, projectPaths, problemPaths: problems, source: { path: file.path, kind: 'record' } });
+      result.push({ path: file.path, title, date, time: entry.time, entryId: entry.id, blockId: entry.blockId, reasoning: entry.reasoning, reasoningUpdatedAt: entry.reasoningUpdatedAt, reasoningRevisions: entry.reasoningRevisions, reasoningOrigin: entry.reasoningOrigin, reasoningIssue: entry.reasoningIssue, planSource: entry.planSource, heading: entry.heading, recordGroup: entry.group, line: entry.line, body: entry.body, projectPaths, problemPaths: problems, source: { path: file.path, kind: 'record' } });
     }
   }
   return result.sort((a, b) => (b.date! + (b.time ?? '')).localeCompare(a.date! + (a.time ?? '')) || b.path.localeCompare(a.path) || (b.line ?? 0) - (a.line ?? 0));
