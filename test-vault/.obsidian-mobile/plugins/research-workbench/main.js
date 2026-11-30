@@ -6861,23 +6861,25 @@ function renderProblemCard(container, problem, actions, expanded = false) {
   const id = "rw-problem-card-" + ++nextCardId;
   const card = container.createDiv({ cls: "rw-problem-row rw-problem-card" + (problem.focus ? " is-focus" : "") + (problem.archived ? " is-archived" : ""), attr: { role: "article", "aria-labelledby": id } });
   const body = card.createDiv({ cls: "rw-problem-main" });
-  if (problem.focus) body.createDiv({ cls: "rw-problem-focus-label", text: "\u672C\u9636\u6BB5\u5173\u6CE8" });
   const identity = body.createDiv({ cls: "rw-problem-identity" });
+  if (problem.focus) identity.createSpan({ cls: "rw-problem-focus-label", text: "\u2605 \u672C\u9636\u6BB5\u5173\u6CE8" });
   const heading = identity.createEl("strong");
   const title = heading.createEl("button", { cls: "rw-problem-title", text: problem.title, type: "button", attr: { id } });
   title.onclick = () => actions.openProblem(problem);
   const status = identity.createDiv({ cls: "rw-property-group" });
   status.createEl("small", { cls: "rw-muted", text: "\u95EE\u9898\u72B6\u6001" });
   renderPropertyButton(status, { path: problem.path, field: "status", label: "\u95EE\u9898\u72B6\u6001", value: problem.status ?? "", className: "rw-status", onEdit: (anchor) => actions.editProperty(problem.path, "problem", "status", anchor) });
-  body.createEl("p", { cls: "rw-problem-summary" + (problem.summary ? "" : " rw-muted"), text: problem.summary ?? "\u6982\u8FF0\u5F85\u8865\u5145" });
-  const meta = body.createDiv({ cls: "rw-problem-meta" });
+  const content = body.createDiv({ cls: "rw-problem-content" });
+  const info = content.createDiv({ cls: "rw-problem-info" });
+  info.createEl("p", { cls: "rw-problem-summary" + (problem.summary ? "" : " rw-muted"), text: problem.summary ?? "\u6982\u8FF0\u5F85\u8865\u5145" });
+  const meta = info.createDiv({ cls: "rw-problem-meta" });
   for (const [field, label, value] of [["stage", "\u7814\u7A76\u9636\u6BB5", problem.stage ?? ""], ["research_role", "\u89D2\u8272", problem.researchRole ?? ""], ["tags", "\u6807\u7B7E", problem.tags ?? []]]) {
     const group = meta.createDiv({ cls: "rw-property-group" });
     group.createEl("small", { cls: "rw-muted", text: label });
     renderPropertyButton(group, { path: problem.path, field, label, value, onEdit: (anchor) => actions.editProperty(problem.path, "problem", field, anchor) });
   }
   const steps = problem.nextStepItems ?? problem.nextSteps.map((text) => ({ text, depth: 0, line: 0, completed: void 0 }));
-  const next = body.createDiv({ cls: "rw-next-steps" });
+  const next = content.createDiv({ cls: "rw-next-steps" });
   const nextHead = next.createDiv({ cls: "rw-next-steps-head" });
   nextHead.createEl("strong", { text: "Next Step" });
   const checklist = steps.length > 0 && steps.every((item) => item.completed !== void 0);

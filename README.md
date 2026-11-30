@@ -107,6 +107,8 @@ Narrow panes show the side columns as drawers. Open them from the header, close 
 
 Each problem card separates its overview, editable properties, Next Step, and footer actions. Focused problems stay first. The Next Step preview shows three entries and expands to the full list, preserving source order and completion states. It reads checklist, bullet, and numbered entries under `## Next Step`, `## Next Steps`, or `## 下一步`. The preview is read-only; **Original note** opens the current source section for editing. Default problem search covers the overview and every Next Step entry.
 
+Problems remain a vertical list. Within each card, the overview and properties share the left column while Next Step occupies the right column when space permits. The identity row and footer span the card. Resizing the surrounding columns can return narrow cards to a single column; long content wraps without truncation.
+
 Use the visible **Set focus / Remove focus** button on each problem card. Each project supports up to three simultaneous focus problems, and the focus panel displays the current count. At the limit, remove a focus before adding another. The same limit applies when associating or creating a problem with focus enabled. Existing selections remain intact, and removing a focus is always allowed.
 
 ## Build output

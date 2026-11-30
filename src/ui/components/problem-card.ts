@@ -8,21 +8,23 @@ export function renderProblemCard(container: HTMLElement, problem: ProblemSummar
   const id = 'rw-problem-card-' + ++nextCardId;
   const card = container.createDiv({ cls: 'rw-problem-row rw-problem-card' + (problem.focus ? ' is-focus' : '') + (problem.archived ? ' is-archived' : ''), attr: { role: 'article', 'aria-labelledby': id } });
   const body = card.createDiv({ cls: 'rw-problem-main' });
-  if (problem.focus) body.createDiv({ cls: 'rw-problem-focus-label', text: '本阶段关注' });
   const identity = body.createDiv({ cls: 'rw-problem-identity' });
+  if (problem.focus) identity.createSpan({ cls: 'rw-problem-focus-label', text: '★ 本阶段关注' });
   const heading = identity.createEl('strong');
   const title = heading.createEl('button', { cls: 'rw-problem-title', text: problem.title, type: 'button', attr: { id } });
   title.onclick = () => actions.openProblem(problem);
   const status = identity.createDiv({ cls: 'rw-property-group' }); status.createEl('small', { cls: 'rw-muted', text: '问题状态' });
   renderPropertyButton(status, { path: problem.path, field: 'status', label: '问题状态', value: problem.status ?? '', className: 'rw-status', onEdit: anchor => actions.editProperty(problem.path, 'problem', 'status', anchor) });
-  body.createEl('p', { cls: 'rw-problem-summary' + (problem.summary ? '' : ' rw-muted'), text: problem.summary ?? '概述待补充' });
-  const meta = body.createDiv({ cls: 'rw-problem-meta' });
+  const content = body.createDiv({ cls: 'rw-problem-content' });
+  const info = content.createDiv({ cls: 'rw-problem-info' });
+  info.createEl('p', { cls: 'rw-problem-summary' + (problem.summary ? '' : ' rw-muted'), text: problem.summary ?? '概述待补充' });
+  const meta = info.createDiv({ cls: 'rw-problem-meta' });
   for (const [field, label, value] of [['stage', '研究阶段', problem.stage ?? ''], ['research_role', '角色', problem.researchRole ?? ''], ['tags', '标签', problem.tags ?? []]] as const) {
     const group = meta.createDiv({ cls: 'rw-property-group' }); group.createEl('small', { cls: 'rw-muted', text: label });
     renderPropertyButton(group, { path: problem.path, field, label, value, onEdit: anchor => actions.editProperty(problem.path, 'problem', field, anchor) });
   }
   const steps = problem.nextStepItems ?? problem.nextSteps.map(text => ({ text, depth: 0, line: 0, completed: undefined }));
-  const next = body.createDiv({ cls: 'rw-next-steps' });
+  const next = content.createDiv({ cls: 'rw-next-steps' });
   const nextHead = next.createDiv({ cls: 'rw-next-steps-head' });
   nextHead.createEl('strong', { text: 'Next Step' });
   const checklist = steps.length > 0 && steps.every(item => item.completed !== undefined);
