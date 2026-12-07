@@ -30,6 +30,7 @@ export function restoreWorkbenchLocation(value: unknown, fallback: WorkbenchLoca
   for (const key of ['fullText', 'includeArchived'] as const) if (typeof saved[key] === 'boolean') next.state[key] = saved[key];
   for (const key of ['expandedNextSteps', 'status', 'stage', 'researchRole', 'sources'] as const) if (Array.isArray(saved[key])) next.state[key] = saved[key].filter((item): item is string => typeof item === 'string');
   if (['workspace', 'goals', 'records', 'inbox', 'project-note', 'history', 'writing'].includes(String(saved.panel))) next.state.panel = saved.panel as WorkbenchViewState['panel'];
+  next.state.writing = undefined;
   if (saved.writing && typeof saved.writing === 'object') {
     const writing = saved.writing as Record<string, unknown>;
     next.state.writing = {};

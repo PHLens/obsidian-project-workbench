@@ -261,6 +261,7 @@ export class ResearchWorkbenchView extends ItemView {
     const run = (task: Promise<void>) => { void task.catch(error => new Notice(String(error))); };
     return {
       writingActions: {
+        importWritingMaterials: path => run(writing.importMaterials(path)),
         selectWriting: path => this.navigate({ panel: 'writing', writing: { selectedPath: path } }),
         createWriting: () => writing.create(), associateWriting: () => run(writing.associate()),
         initializeWriting: path => run(writing.initialize(path)), editWritingSummary: path => run(writing.editSummary(path)),

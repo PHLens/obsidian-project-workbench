@@ -1,6 +1,7 @@
 import type { WritingLabSnapshot, WritingMaterial, WritingRegion } from '../../model/writing-types';
 import { WRITING_SECTIONS, WRITING_GUIDES } from '../../model/writing-types';
 export interface WritingActions {
+ importWritingMaterials:(path:string)=>void;
  selectWriting:(path:string)=>void;createWriting:()=>void;associateWriting:()=>void;initializeWriting:(path:string)=>void;
  editWritingSummary:(path:string)=>void;editWritingArgument:(path:string)=>void;openWritingRegion:(path:string,region?:WritingRegion)=>void;
  addWritingMaterial:(path:string,material?:WritingMaterial)=>void;removeWritingMaterial:(path:string,id:string)=>void;openWritingMaterial:(path:string,link:string)=>void;openWritingSettings:()=>void;
@@ -24,6 +25,7 @@ export function renderWritingPanel(container:HTMLElement,context:WritingPanelCon
  btn(summary,'编辑主张',()=>actions.editWritingSummary(draft.path));btn(summary,'打开正文',()=>actions.openWritingRegion(draft.path,draft.initialized?'manuscript':undefined));
  draft.diagnostics.forEach(text=>panel.createEl('p',{cls:'rw-form-error',text,attr:{role:'status'}}));
  if(!draft.initialized){panel.createEl('p',{text:'已有正文保留原样。启用后添加论证主线、章节练习和素材入口。'});btn(panel,'启用写作练习',()=>actions.initializeWriting(draft.path),true);return;}
+ if(draft.legacyMaterials?.length){const legacy=panel.createDiv({cls:'rw-writing-materials'});legacy.createEl('h3',{text:'原有素材关联'});draft.legacyMaterials.forEach(source=>btn(legacy,source,()=>actions.openWritingMaterial(draft.path,source)));btn(legacy,'导入旧素材',()=>actions.importWritingMaterials(draft.path));}
  const argument=panel.createDiv({cls:'rw-writing-argument'});argument.createEl('h3',{text:'论证主线'});
  argument.createEl('p',{text:draft.argument.supportingClaims||'支撑主张待整理。'});argument.createEl('small',{cls:'rw-muted',text:'证据缺口'});argument.createEl('p',{text:draft.argument.evidenceGaps||'哪些证据仍不足，哪些解释需要排除？'});btn(argument,'编辑论证',()=>actions.editWritingArgument(draft.path));
  const cards=panel.createDiv({cls:'rw-writing-practices'});

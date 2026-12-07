@@ -3,11 +3,11 @@ import { parseDocument, stringify } from 'yaml';
 import { parseNote } from '../model/frontmatter';
 import { isPathInDirectories } from '../model/data-scope';
 import { stringLinks } from '../model/inbox';
-import { planWritingInitialization, writeWritingPractice, writeWritingArgument, writeWritingMaterial } from '../model/writing-markdown';
+import { importWritingMaterials, planWritingInitialization, writeWritingPractice, writeWritingArgument, writeWritingMaterial } from '../model/writing-markdown';
 import { WRITING_STAGES, type WritingStage, type WritingPractice, type WritingSection, type WritingMaterial } from '../model/writing-types';
 import { assertExpectedHash, sha256, validateMarkdownPath, type WriteResult } from './vault-writes';
 export interface WritingScope { writingDirectories: string[]; templatePaths: string[]; }
-export type WritingChange = {kind:'initialize'} | {kind:'summary';patch:{centralClaim?:string;audience?:string;stage?:WritingStage}} | {kind:'argument';patch:{supportingClaims?:string;evidenceGaps?:string}} | {kind:'practice';section:WritingSection;patch:Partial<WritingPractice>} | {kind:'material';change:{action:'upsert';value:WritingMaterial}|{action:'remove';id:string}} | {kind:'associate';projectPath:string};
+export type WritingChange = {kind:'initialize'} | {kind:'import-materials'} | {kind:'summary';patch:{centralClaim?:string;audience?:string;stage?:WritingStage}} | {kind:'argument';patch:{supportingClaims?:string;evidenceGaps?:string}} | {kind:'practice';section:WritingSection;patch:Partial<WritingPractice>} | {kind:'material';change:{action:'upsert';value:WritingMaterial}|{action:'remove';id:string}} | {kind:'associate';projectPath:string};
 function check(path:string,scope:WritingScope):void{
  validateMarkdownPath(path);
  if(path.startsWith('/')||path.includes('\\')||path.split('/').some(p=>p==='.')||!isPathInDirectories(path,scope.writingDirectories)||scope.templatePaths.includes(path))throw new Error('稿件已离开配置范围或属于模板，请重新加载。');
@@ -26,6 +26,7 @@ export async function saveWritingChange(app:App,path:string,expectedHash:string,
   check(path,scope);if(file.path!==path)throw new Error('稿件已移动，请重新加载。');assertExpectedHash(raw,expectedHash);
   const fm=parseNote({path,content:raw}).frontmatter;if(fm.type!=='writing')throw new Error('文件已不是稿件。');let next=raw;
   switch(change.kind){
+   case 'import-materials':next=importWritingMaterials(raw);break;
    case 'initialize':next=planWritingInitialization(raw).content;break;
    case 'summary':if(change.patch.stage&&!WRITING_STAGES.includes(change.patch.stage))throw new Error('写作阶段无效。');next=patchYaml(raw,{central_claim:change.patch.centralClaim,audience:change.patch.audience,writing_stage:change.patch.stage});break;
    case 'argument':next=writeWritingArgument(raw,change.patch);break;

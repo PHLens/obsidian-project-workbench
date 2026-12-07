@@ -28,3 +28,24 @@ it('ignores fake fenced headings and refuses incomplete or duplicate managed blo
  const first=planWritingInitialization(draft).content;
  expect(()=>planWritingInitialization(first+'\n<!-- workbench-writing:argument -->\n<!-- /workbench-writing:argument -->')).toThrow();
 });
+it('preserves manually added material notes when reassigning its section',()=>{
+ const raw=planWritingInitialization(draft).content;
+ const item={id:'a',source:'[[Paper]]',section:'general' as const,purpose:'Support'};
+ let one=writeWritingMaterial(raw,{action:'upsert',value:item});
+ one=one.replace('<!-- /workbench-writing:material:a -->','#### My notes\n\nManual insight must survive.\n\n<!-- /workbench-writing:material:a -->');
+ const next=writeWritingMaterial(one,{action:'upsert',value:{...item,section:'method'}});
+ expect(next).toContain('#### My notes\n\nManual insight must survive.');
+});
+it.each(['```unclosed','<!-- unclosed'])('rejects malformed material content before modifying the lab (%s)',purpose=>{
+ const raw=planWritingInitialization(draft).content;
+ expect(()=>writeWritingMaterial(raw,{action:'upsert',value:{id:'a',source:'[[Paper]]',section:'general',purpose}})).toThrow();
+});
+it('exposes legacy material links and imports them explicitly without changing frontmatter',async()=>{
+ const { importWritingMaterials }=await import('../../src/model/writing-markdown');
+ const legacy='---\ntype: writing\nmaterials: ["[[Paper#Summary]]"] # preserve this property\n---\n# Intro\nOriginal.\n';
+ const raw=planWritingInitialization(legacy).content;
+ expect(readWritingLab({path:'P.md',content:raw}).legacyMaterials).toEqual(['[[Paper#Summary]]']);
+ const next=importWritingMaterials(raw);expect(next).toContain(legacy);
+ expect(readWritingLab({path:'P.md',content:next}).materials).toMatchObject([{source:'[[Paper#Summary]]',section:'general'}]);
+ expect(importWritingMaterials(next)).toBe(next);
+});

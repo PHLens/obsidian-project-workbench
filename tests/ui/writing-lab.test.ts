@@ -43,3 +43,11 @@ it('retains summary input when the source is modified externally during editing'
  const input=document.querySelector<HTMLTextAreaElement>('[name=centralClaim]')!;input.value='A candidate claim';t.contents.set('Writing/P.md',draft+'External prose');
  (document.querySelector('[data-action=save]') as HTMLElement).click();await flushUi();expect(document.querySelector('[role=alert]')?.textContent).toContain('冲突');expect(input.value).toBe('A candidate claim');expect(t.contents.get('Writing/P.md')).toContain('External prose');v.onunload();
 });
+it('restores the default draft when navigating back to a writing page with no explicit selection',async()=>{
+ setupDom();const t=interactiveVault({'Projects/P.md':project,'Writing/A.md':draft,'Writing/B.md':draft},['Writing','Projects']);
+ const v=new ResearchWorkbenchView({app:t.app} as unknown as WorkspaceLeaf,scope);await v.onOpen();
+ await v.setState({projectPath:'Projects/P.md',panel:'writing'},{history:false});
+ await v.setState({projectPath:'Projects/P.md',panel:'writing',writing:{selectedPath:'Writing/B.md'}},{history:false});
+ await v.setState({projectPath:'Projects/P.md',panel:'writing'},{history:false});
+ expect(document.querySelector('[data-writing-title]')?.textContent).toBe('A');v.onunload();
+});

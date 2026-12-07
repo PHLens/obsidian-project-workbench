@@ -1,7 +1,7 @@
 import { Modal, type App } from 'obsidian';
 import { parseNote } from '../model/frontmatter';
 import { isPathInDirectories } from '../model/data-scope';
-import { readWritingLab, planWritingInitialization } from '../model/writing-markdown';
+import { importWritingMaterials, readWritingLab, planWritingInitialization } from '../model/writing-markdown';
 import { scanMarkdownLines, markdownHeading, markdownHeadingText } from '../model/markdown-structure';
 import { type WritingMaterial, type WritingRegion, type WritingStage, WRITING_STAGES } from '../model/writing-types';
 import type { VaultFile } from '../model/types';
@@ -28,6 +28,7 @@ export class WritingController {
   this.show(new Associate(this.app,files,async path=>{if(!path)throw new Error('没有可关联稿件，请先创建或配置写作目录。');const current=await this.read(path);await this.save(path,current.hash,{kind:'associate',projectPath});}));
  }
  async initialize(path:string):Promise<void>{const current=await this.read(path);const plan=planWritingInitialization(current.content);this.show(new WritingInitModal(this.app,plan,()=>this.save(path,current.hash,{kind:'initialize'})));}
+ async importMaterials(path:string):Promise<void>{const current=await this.read(path);const content=importWritingMaterials(current.content);this.show(new WritingInitModal(this.app,{content,additions:['将原有素材关联加入 Materials；原属性和来源笔记均保留。'],changed:content!==current.content},()=>this.save(path,current.hash,{kind:'import-materials'})));}
  async editSummary(path:string):Promise<void>{const current=await this.read(path),s=current.snapshot;this.show(new ResearchTextModal(this.app,'论文主张与读者',[
   {key:'centralClaim',label:'候选主张',description:'准备论证什么？尚未验证的判断保持为假设。',value:s.centralClaim},
   {key:'audience',label:'读者',description:'读者需要被说服或理解什么？',value:s.audience},
@@ -37,7 +38,7 @@ export class WritingController {
   {key:'supportingClaims',label:'支撑主张',description:'哪些较小的命题共同支持核心主张？',value:current.snapshot.argument.supportingClaims},
   {key:'evidenceGaps',label:'证据缺口',description:'还缺少什么证据？哪些替代解释未排除？',value:current.snapshot.argument.evidenceGaps},
  ],values=>this.save(path,current.hash,{kind:'argument',patch:values})));}
- async material(path:string,initial?:WritingMaterial):Promise<void>{const current=await this.read(path);this.show(new WritingMaterialModal(this.app,initial,value=>this.save(path,current.hash,{kind:'material',change:{action:'upsert',value}})));}
+ async material(path:string,initial?:WritingMaterial):Promise<void>{const current=await this.read(path);const fresh=initial?current.snapshot.materials.find(item=>item.id===initial.id):undefined;if(initial&&!fresh)throw new Error('素材关联已不存在，请重新加载。');this.show(new WritingMaterialModal(this.app,fresh,value=>this.save(path,current.hash,{kind:'material',change:{action:'upsert',value}}),path));}
  async removeMaterial(path:string,id:string):Promise<void>{const current=await this.read(path);class Remove extends WritingFormModal {constructor(app:App,private submit:()=>Promise<void>){super(app);}onOpen(){this.titleEl.setText('移除素材关联');this.contentEl.createEl('p',{text:'只从当前稿件移除关联，原始笔记继续保留。'});this.actions('移除关联',this.submit);}}
   this.show(new Remove(this.app,()=>this.save(path,current.hash,{kind:'material',change:{action:'remove',id}})));}
  async open(path:string,region?:WritingRegion):Promise<void>{const current=await this.read(path);let line=region?current.snapshot.regionLines[region]:undefined;

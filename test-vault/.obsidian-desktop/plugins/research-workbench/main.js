@@ -8092,6 +8092,12 @@ function renderWritingPanel(container, context, actions) {
     btn(panel, "\u542F\u7528\u5199\u4F5C\u7EC3\u4E60", () => actions.initializeWriting(draft.path), true);
     return;
   }
+  if (draft.legacyMaterials?.length) {
+    const legacy = panel.createDiv({ cls: "rw-writing-materials" });
+    legacy.createEl("h3", { text: "\u539F\u6709\u7D20\u6750\u5173\u8054" });
+    draft.legacyMaterials.forEach((source2) => btn(legacy, source2, () => actions.openWritingMaterial(draft.path, source2)));
+    btn(legacy, "\u5BFC\u5165\u65E7\u7D20\u6750", () => actions.importWritingMaterials(draft.path));
+  }
   const argument = panel.createDiv({ cls: "rw-writing-argument" });
   argument.createEl("h3", { text: "\u8BBA\u8BC1\u4E3B\u7EBF" });
   argument.createEl("p", { text: draft.argument.supportingClaims || "\u652F\u6491\u4E3B\u5F20\u5F85\u6574\u7406\u3002" });
@@ -9872,6 +9878,7 @@ function restoreWorkbenchLocation(value, fallback) {
   for (const key of ["fullText", "includeArchived"]) if (typeof saved[key] === "boolean") next.state[key] = saved[key];
   for (const key of ["expandedNextSteps", "status", "stage", "researchRole", "sources"]) if (Array.isArray(saved[key])) next.state[key] = saved[key].filter((item) => typeof item === "string");
   if (["workspace", "goals", "records", "inbox", "project-note", "history", "writing"].includes(String(saved.panel))) next.state.panel = saved.panel;
+  next.state.writing = void 0;
   if (saved.writing && typeof saved.writing === "object") {
     const writing = saved.writing;
     next.state.writing = {};
@@ -10470,6 +10477,7 @@ function readWritingLab(file) {
   } catch (error) {
     result.diagnostics.push(error instanceof Error ? error.message : String(error));
   }
+  result.legacyMaterials = stringLinks(fm.materials);
   if (fm.materials) result.diagnostics.push("\u5B58\u5728\u65E7\u7684 frontmatter materials\uFF1B\u539F\u503C\u5DF2\u4FDD\u7559\uFF0C\u8BF7\u5728\u539F\u6587\u68C0\u67E5\u5E76\u663E\u5F0F\u5BFC\u5165\u3002");
   return result;
 }
@@ -10501,12 +10509,23 @@ function writeWritingMaterial(raw, change) {
     const v = change.value;
     if (!/^\[\[[^\r\n]+\]\]$/.test(v.source) || !["general", ...WRITING_SECTIONS].includes(v.section)) throw new Error("\u8BF7\u9009\u62E9\u6709\u6548\u7D20\u6750\u94FE\u63A5\u548C\u7AE0\u8282\u3002");
     if (snapshot.materials.some((m) => m.id !== id && m.source === v.source && m.section === v.section)) throw new Error("\u8BE5\u7AE0\u8282\u5DF2\u6709\u540C\u4E00\u7D20\u6750\u3002");
-    const body = fieldsText(materialLabels, v);
+    const body = patchFields(old?.body ?? "", materialLabels, v);
     if (body.includes("workbench-writing:")) throw new Error("\u7D20\u6750\u5185\u5BB9\u5305\u542B\u4FDD\u7559\u6807\u8BB0\u3002");
     const text = renderBlock("material:" + id, body, eolOf(raw));
     next = old ? next.slice(0, old.start) + text + next.slice(old.end) : next.trimEnd() + eolOf(raw) + eolOf(raw) + text;
   }
   return replaceBlock(raw, "materials", next);
+}
+function importWritingMaterials(raw) {
+  const snapshot = readWritingLab({ path: "writing.md", content: raw });
+  let next = raw;
+  for (const source2 of snapshot.legacyMaterials ?? []) {
+    if (snapshot.materials.some((m) => m.source === source2)) continue;
+    let id = "legacy-" + (snapshot.materials.length + 1);
+    while (readWritingLab({ path: "writing.md", content: next }).materials.some((m) => m.id === id)) id += "-next";
+    next = writeWritingMaterial(next, { action: "upsert", value: { id, source: source2, section: "general", purpose: "\u4ECE\u539F\u6709\u7A3F\u4EF6\u7D20\u6750\u5C5E\u6027\u5BFC\u5165\uFF1B\u7528\u9014\u5F85\u6574\u7406\u3002" } });
+  }
+  return next;
 }
 
 // src/ui/modals/writing-form-modal.ts
@@ -10605,10 +10624,20 @@ function parts(link) {
   const [target, ...anchor] = m[1].split("#");
   return { target, subpath: anchor.length ? anchor.join("#") : void 0 };
 }
-function resolveWritingSource(link, candidates) {
+function resolveWritingSource(link, candidates, writingPath = "") {
   const p = parts(link);
-  if (!p || !p.target || p.target.startsWith("/") || p.target.includes("\\") || p.target.split("/").includes("..")) return { status: "missing" };
-  const target = p.target.replace(/\.md$/, "");
+  if (!p || !p.target || p.target.startsWith("/") || p.target.includes("\\") || !writingPath && p.target.split("/").includes("..")) return { status: "missing" };
+  let target = p.target.replace(/\.md$/, "");
+  if (target.startsWith("./") || target.startsWith("../")) {
+    const path = writingPath.split("/").slice(0, -1);
+    for (const part of target.split("/")) {
+      if (part === "..") {
+        if (!path.length) return { status: "missing" };
+        path.pop();
+      } else if (part !== ".") path.push(part);
+    }
+    target = path.join("/");
+  }
   const exact = candidates.filter((f) => f.path.replace(/\.md$/, "") === target);
   const matches = exact.length ? exact : candidates.filter((f) => f.path.split("/").pop()?.replace(/\.md$/, "") === target);
   if (matches.length !== 1) return { status: matches.length ? "ambiguous" : "missing" };
@@ -10628,7 +10657,7 @@ async function loadWritingSourceTargets(app, path) {
   return targets;
 }
 async function openWritingSource(app, source2, writingPath) {
-  let resolution = resolveWritingSource(source2, app.vault.getMarkdownFiles());
+  let resolution = resolveWritingSource(source2, app.vault.getMarkdownFiles(), writingPath);
   if (resolution.status === "missing") {
     const p = parts(source2);
     const f = p && app.metadataCache?.getFirstLinkpathDest?.(p.target, writingPath);
@@ -10645,10 +10674,11 @@ async function openWritingSource(app, source2, writingPath) {
 
 // src/ui/modals/writing-material-modal.ts
 var WritingMaterialModal = class extends WritingFormModal {
-  constructor(app, initial, submit) {
+  constructor(app, initial, submit, writingPath = "") {
     super(app);
     this.initial = initial;
     this.submit = submit;
+    this.writingPath = writingPath;
   }
   onOpen() {
     this.titleEl.setText(this.initial ? "\u7F16\u8F91\u7D20\u6750\u5173\u8054" : "\u6DFB\u52A0\u5199\u4F5C\u7D20\u6750");
@@ -10698,7 +10728,7 @@ var WritingMaterialModal = class extends WritingFormModal {
     purpose.rows = 3;
     purpose.value = this.initial?.purpose ?? "";
     this.actions("\u4FDD\u5B58", async () => {
-      const resolution = resolveWritingSource(source2.value.trim(), this.app.vault.getMarkdownFiles());
+      const resolution = resolveWritingSource(source2.value.trim(), this.app.vault.getMarkdownFiles(), this.writingPath);
       if (resolution.status !== "resolved") throw new Error("\u6765\u6E90\u4E0D\u5B58\u5728\u6216\u4E0D\u552F\u4E00\uFF0C\u8BF7\u9009\u62E9\u5B8C\u6574\u7B14\u8BB0\u8DEF\u5F84\u3002");
       const targets = await loadWritingSourceTargets(this.app, resolution.path);
       if (resolution.subpath && targets.filter((t) => t.link === "[[" + resolution.path.replace(/\.md$/, "") + "#" + resolution.subpath + "]]").length !== 1) throw new Error("\u6765\u6E90\u6BB5\u843D\u4E0D\u5B58\u5728\u6216\u4E0D\u552F\u4E00\u3002");
@@ -10740,6 +10770,9 @@ async function saveWritingChange(app, path, expectedHash, change, scope) {
     if (fm.type !== "writing") throw new Error("\u6587\u4EF6\u5DF2\u4E0D\u662F\u7A3F\u4EF6\u3002");
     let next = raw;
     switch (change.kind) {
+      case "import-materials":
+        next = importWritingMaterials(raw);
+        break;
       case "initialize":
         next = planWritingInitialization(raw).content;
         break;
@@ -10859,6 +10892,11 @@ var WritingController = class {
     const plan = planWritingInitialization(current.content);
     this.show(new WritingInitModal(this.app, plan, () => this.save(path, current.hash, { kind: "initialize" })));
   }
+  async importMaterials(path) {
+    const current = await this.read(path);
+    const content = importWritingMaterials(current.content);
+    this.show(new WritingInitModal(this.app, { content, additions: ["\u5C06\u539F\u6709\u7D20\u6750\u5173\u8054\u52A0\u5165 Materials\uFF1B\u539F\u5C5E\u6027\u548C\u6765\u6E90\u7B14\u8BB0\u5747\u4FDD\u7559\u3002"], changed: content !== current.content }, () => this.save(path, current.hash, { kind: "import-materials" })));
+  }
   async editSummary(path) {
     const current = await this.read(path), s = current.snapshot;
     this.show(new ResearchTextModal(this.app, "\u8BBA\u6587\u4E3B\u5F20\u4E0E\u8BFB\u8005", [
@@ -10879,7 +10917,9 @@ var WritingController = class {
   }
   async material(path, initial) {
     const current = await this.read(path);
-    this.show(new WritingMaterialModal(this.app, initial, (value) => this.save(path, current.hash, { kind: "material", change: { action: "upsert", value } })));
+    const fresh = initial ? current.snapshot.materials.find((item) => item.id === initial.id) : void 0;
+    if (initial && !fresh) throw new Error("\u7D20\u6750\u5173\u8054\u5DF2\u4E0D\u5B58\u5728\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u3002");
+    this.show(new WritingMaterialModal(this.app, fresh, (value) => this.save(path, current.hash, { kind: "material", change: { action: "upsert", value } }), path));
   }
   async removeMaterial(path, id) {
     const current = await this.read(path);
@@ -11317,6 +11357,7 @@ var ResearchWorkbenchView = class extends import_obsidian15.ItemView {
     };
     return {
       writingActions: {
+        importWritingMaterials: (path) => run(writing.importMaterials(path)),
         selectWriting: (path) => this.navigate({ panel: "writing", writing: { selectedPath: path } }),
         createWriting: () => writing.create(),
         associateWriting: () => run(writing.associate()),

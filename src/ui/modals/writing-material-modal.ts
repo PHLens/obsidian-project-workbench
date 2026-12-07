@@ -3,7 +3,7 @@ import { WRITING_SECTIONS, type WritingMaterial } from '../../model/writing-type
 import { loadWritingSourceTargets, resolveWritingSource } from '../writing-sources';
 import { WritingFormModal } from './writing-form-modal';
 export class WritingMaterialModal extends WritingFormModal {
- constructor(app:App,private readonly initial:WritingMaterial|undefined,private readonly submit:(value:WritingMaterial)=>Promise<void>){super(app);}
+ constructor(app:App,private readonly initial:WritingMaterial|undefined,private readonly submit:(value:WritingMaterial)=>Promise<void>,private readonly writingPath=''){super(app);}
  onOpen():void{
   this.titleEl.setText(this.initial?'编辑素材关联':'添加写作素材');this.contentEl.addClass('rw-modal-form');
   const source=this.field('来源链接').createEl('input',{cls:'rw-modal-control',placeholder:'[[路径/笔记#标题]] 或 [[路径/笔记#^记录ID]]'});source.name='source';source.value=this.initial?.source??'';
@@ -21,7 +21,7 @@ export class WritingMaterialModal extends WritingFormModal {
   const section=this.field('用于哪个章节').createEl('select',{cls:'rw-modal-control'});section.name='section';for(const value of ['general',...WRITING_SECTIONS])section.createEl('option',{value,text:value==='general'?'未归位':value});section.value=this.initial?.section??'general';
   const purpose=this.field('支持、质疑或启发什么主张').createEl('textarea',{cls:'rw-modal-textarea'});purpose.name='purpose';purpose.rows=3;purpose.value=this.initial?.purpose??'';
   this.actions('保存',async()=>{
-   const resolution=resolveWritingSource(source.value.trim(),this.app.vault.getMarkdownFiles());if(resolution.status!=='resolved')throw new Error('来源不存在或不唯一，请选择完整笔记路径。');
+   const resolution=resolveWritingSource(source.value.trim(),this.app.vault.getMarkdownFiles(),this.writingPath);if(resolution.status!=='resolved')throw new Error('来源不存在或不唯一，请选择完整笔记路径。');
    const targets=await loadWritingSourceTargets(this.app,resolution.path!);if(resolution.subpath&&targets.filter(t=>t.link==='[['+resolution.path!.replace(/\.md$/,'')+'#'+resolution.subpath+']]').length!==1)throw new Error('来源段落不存在或不唯一。');
    const suffix=source.value.trim().match(/\|[^\]]*\]\]$/)?.[0]??']]';
    await this.submit({id:this.initial?.id??globalThis.crypto.randomUUID(),source:'[['+resolution.path!.replace(/\.md$/,'')+(resolution.subpath?'#'+resolution.subpath:'')+suffix,section:section.value as WritingMaterial['section'],purpose:purpose.value.trim()});

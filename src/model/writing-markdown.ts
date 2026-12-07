@@ -1,3 +1,4 @@
+import { stringLinks } from './inbox';
 import { parseNote, titleFor } from './frontmatter';
 import { scanMarkdownLines, markdownHeading, markdownHeadingText, ownedMarkdownBlock, readMarkdownFields } from './markdown-structure';
 import type { VaultFile } from './types';
@@ -76,6 +77,7 @@ export function readWritingLab(file: VaultFile): WritingLabSnapshot {
     }
     result.initialized=regions.every(id=>!!block(file.content,id));
   }catch(error){result.diagnostics.push(error instanceof Error?error.message:String(error));}
+  result.legacyMaterials=stringLinks(fm.materials);
   if(fm.materials) result.diagnostics.push('存在旧的 frontmatter materials；原值已保留，请在原文检查并显式导入。');
   return result;
 }
@@ -95,10 +97,17 @@ export function writeWritingMaterial(raw:string,change:{action:'upsert';value:Wr
   if(change.action==='remove'){if(!old)throw new Error('素材已不存在。');next=next.slice(0,old.start)+next.slice(old.end);}
   else {const v=change.value;if(!/^\[\[[^\r\n]+\]\]$/.test(v.source)||!['general',...WRITING_SECTIONS].includes(v.section))throw new Error('请选择有效素材链接和章节。');
     if(snapshot.materials.some(m=>m.id!==id&&m.source===v.source&&m.section===v.section))throw new Error('该章节已有同一素材。');
-    const body=fieldsText(materialLabels,v as unknown as Record<string,unknown>);
+    const body=patchFields(old?.body ?? '',materialLabels,v as unknown as Record<string,unknown>);
     if(body.includes('workbench-writing:'))throw new Error('素材内容包含保留标记。');
     const text=renderBlock('material:'+id,body,eolOf(raw));
     next=old?next.slice(0,old.start)+text+next.slice(old.end):next.trimEnd()+eolOf(raw)+eolOf(raw)+text;
   }
   return replaceBlock(raw,'materials',next);
+}
+
+export function importWritingMaterials(raw:string):string {
+ const snapshot=readWritingLab({path:'writing.md',content:raw});let next=raw;
+ for(const source of snapshot.legacyMaterials??[]){if(snapshot.materials.some(m=>m.source===source))continue;let id='legacy-'+(snapshot.materials.length+1);while(readWritingLab({path:'writing.md',content:next}).materials.some(m=>m.id===id))id+='-next';
+  next=writeWritingMaterial(next,{action:'upsert',value:{id,source,section:'general',purpose:'从原有稿件素材属性导入；用途待整理。'}});
+ }return next;
 }

@@ -9,7 +9,7 @@ export type WritingRegion = WritingSection | 'argument' | 'materials' | 'manuscr
 export interface WritingLabSnapshot {
   path: string; title: string; kind?: string; stage?: WritingStage; centralClaim: string; audience: string; initialized: boolean;
   argument: { supportingClaims: string; evidenceGaps: string }; practice: Record<WritingSection, WritingPractice>;
-  materials: WritingMaterial[]; diagnostics: string[]; regionLines: Partial<Record<WritingRegion, number>>;
+  materials: WritingMaterial[]; legacyMaterials?: string[]; diagnostics: string[]; regionLines: Partial<Record<WritingRegion, number>>;
 }
 export interface WritingInitPlan { content: string; additions: string[]; changed: boolean; }
 export const WRITING_GUIDES: Record<WritingSection, string> = {

@@ -19,3 +19,8 @@ it('loads only selected source anchors and never creates missing anchors',async(
  await openWritingSource(t.app,'[[Records/Day#^record]]','Writing/P.md');expect(openLinkText).toHaveBeenCalledWith('Records/Day#^record','Writing/P.md',true);
  await expect(openWritingSource(t.app,'[[Records/Day#^missing]]','Writing/P.md')).rejects.toThrow();expect(t.modify).not.toHaveBeenCalled();
 });
+it('resolves a relative source against the writing note and keeps its block anchor',()=>{
+ const files=[{path:'Records/Day.md'}];
+ expect(resolveWritingSource('[[../Records/Day#^r]]',files,'Writing/P.md')).toMatchObject({status:'resolved',path:'Records/Day.md',subpath:'^r'});
+ expect(resolveWritingSource('[[../../outside]]',files,'Writing/P.md').status).toBe('missing');
+});
