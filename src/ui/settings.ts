@@ -21,7 +21,7 @@ export class ResearchWorkbenchSettingTab extends PluginSettingTab {
     };
     templateSetting('项目模板', 'project'); templateSetting('问题模板', 'problem'); templateSetting('任务模板', 'task'); templateSetting('论文模板', 'paper'); templateSetting('想法模板', 'idea'); templateSetting('笔记模板', 'note');
     new Setting(this.containerEl).setName('Data scope').setHeading();
-    const scopeKeys: (keyof WorkbenchDataScope)[] = ['projectDirectories', 'problemDirectories', 'taskDirectories', 'inputDirectories', 'recordDirectories'];
+    const scopeKeys: (keyof WorkbenchDataScope)[] = ['projectDirectories', 'problemDirectories', 'taskDirectories', 'inputDirectories', 'recordDirectories', 'writingDirectories'];
     const capture = normalizeCaptureDirectories(plugin.settings.captureDirectories);
     const drafts = new Map<string, { name: string; value: string }>();
     const controls: HTMLInputElement[] = [];
@@ -37,6 +37,7 @@ export class ResearchWorkbenchSettingTab extends PluginSettingTab {
     directorySetting('任务目录', '只读取这些目录中的任务。', 'taskDirectories', plugin.settings.taskDirectories);
     directorySetting('资料默认目录', '资料类型未单独配置时使用这些目录；第一项为默认保存位置。', 'inputDirectories', plugin.settings.inputDirectories);
     directorySetting('进展记录目录', '读取这些目录中的研究进展，并限制日记写入范围；日记目录、日期格式和模板沿用 Daily Notes 设置。', 'recordDirectories', plugin.settings.recordDirectories);
+    directorySetting('写作目录', '读取这些目录中的稿件；新稿件保存在所选目录。', 'writingDirectories', plugin.settings.writingDirectories);
     let progressHeading = plugin.settings.progressHeading;
     new Setting(this.containerEl).setName('研究记录小节标题').setDesc('默认 Research，兼容既有研究记录标题；修改后点击下方应用目录设置。').addText(text => {
       text.inputEl.setAttribute('aria-label', '研究记录小节标题'); controls.push(text.inputEl);

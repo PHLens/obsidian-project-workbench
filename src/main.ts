@@ -24,6 +24,7 @@ export default class ResearchWorkbenchPlugin extends Plugin {
     this.addCommand({ id: 'create-task', name: 'Create task', callback: () => void this.withView((view) => view.createTask()) });
     this.addCommand({ id: 'record-research', name: 'Record Research', callback: () => { void this.recordResearch().catch(error => new Notice(String(error))); } });
     this.addCommand({ id: 'record-idea', name: 'Record idea', callback: () => void this.withView((view) => view.createPending()) });
+    this.addCommand({ id: 'open-writing', name: 'Open writing lab', callback: () => void this.withView(view => view.openWriting()) });
     this.addCommand({ id: 'open-inbox', name: 'Open inbox', callback: () => void this.withView((view) => view.openGlobalInbox()) });
     this.addCommand({ id: 'reference-note', name: 'Add existing note to inbox', callback: () => void this.withView((view) => view.captureExistingNote()) });
   }
@@ -52,7 +53,7 @@ export default class ResearchWorkbenchPlugin extends Plugin {
       this.settings = next;
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
         if (changes.templatePaths) leaf.view.setTemplatePaths(next.templatePaths);
-        if (['projectDirectories', 'problemDirectories', 'taskDirectories', 'inputDirectories', 'recordDirectories', 'captureDirectories'].some(key => key in changes)) leaf.view.setDataScope(next);
+        if (['projectDirectories', 'problemDirectories', 'taskDirectories', 'inputDirectories', 'recordDirectories', 'writingDirectories', 'captureDirectories'].some(key => key in changes)) leaf.view.setDataScope(next);
         if ('progressHeading' in changes) leaf.view.setProgressHeading(next.progressHeading);
         if (changes.columnLayout) leaf.view.setColumnPreferences(next.columnLayout);
       }

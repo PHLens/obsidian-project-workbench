@@ -12,3 +12,13 @@
 10. Run `npm test`, `npm run typecheck`, `npm run build`, and `node scripts/check-device-configs.mjs --vault test-vault`.
 
 The fixture is generic and contains no personal Vault data. Formal Vault installation is a separate, explicitly gated handoff.
+
+Writing Lab checks:
+
+- Configure `Writing` as a writing directory in each test profile. Open Demo Project → Writing → Demo Paper.
+- Read the candidate claim, evidence gaps, three practice regions, and the exact linked source blocks.
+- Open Legacy Introduction, cancel initialization, then confirm it; the original paragraph must remain unchanged.
+- Edit a practice paragraph in the native editor, return to Writing, and confirm the updated excerpt.
+- Add a material, reassign its section, remove the association, and verify the source note is unchanged.
+- Switch projects and drafts, use Back/Forward, and repeat on a narrow layout.
+- Confirm long paths wrap, focus is visible, and no writes happen on navigation. A desktop narrow layout does not prove device-specific mobile behavior.

@@ -2,7 +2,7 @@ import type { WorkbenchViewState } from '../model/view-state';
 
 export interface WorkbenchLocation { state: WorkbenchViewState; scrollTop: number; }
 const clone = (location: WorkbenchLocation): WorkbenchLocation => JSON.parse(JSON.stringify(location));
-const route = (location: WorkbenchLocation) => JSON.stringify([location.state.projectPath, location.state.panel, location.state.inboxAssociation]);
+const route = (location: WorkbenchLocation) => JSON.stringify([location.state.projectPath, location.state.panel, location.state.inboxAssociation, location.state.writing]);
 
 export class WorkbenchNavigation {
   private readonly past: WorkbenchLocation[] = [];
@@ -29,7 +29,14 @@ export function restoreWorkbenchLocation(value: unknown, fallback: WorkbenchLoca
   for (const key of ['projectPath', 'query'] as const) if (typeof saved[key] === 'string') next.state[key] = saved[key];
   for (const key of ['fullText', 'includeArchived'] as const) if (typeof saved[key] === 'boolean') next.state[key] = saved[key];
   for (const key of ['expandedNextSteps', 'status', 'stage', 'researchRole', 'sources'] as const) if (Array.isArray(saved[key])) next.state[key] = saved[key].filter((item): item is string => typeof item === 'string');
-  if (['workspace', 'goals', 'records', 'inbox', 'project-note', 'history'].includes(String(saved.panel))) next.state.panel = saved.panel as WorkbenchViewState['panel'];
+  if (['workspace', 'goals', 'records', 'inbox', 'project-note', 'history', 'writing'].includes(String(saved.panel))) next.state.panel = saved.panel as WorkbenchViewState['panel'];
+  next.state.writing = undefined;
+  if (saved.writing && typeof saved.writing === 'object') {
+    const writing = saved.writing as Record<string, unknown>;
+    next.state.writing = {};
+    if (typeof writing.selectedPath === 'string') next.state.writing.selectedPath = writing.selectedPath;
+    if (['introduction', 'method', 'experiments'].includes(String(writing.section))) next.state.writing.section = writing.section as NonNullable<WorkbenchViewState['writing']>['section'];
+  }
   if (saved.history && typeof saved.history === 'object') {
     const value = saved.history as Record<string, unknown>; const history: NonNullable<WorkbenchViewState['history']> = {};
     for (const key of ['selectedKey', 'problemPath'] as const) if (typeof value[key] === 'string') history[key] = value[key];

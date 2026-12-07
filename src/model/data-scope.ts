@@ -4,6 +4,7 @@ export interface WorkbenchDataScope {
   taskDirectories: string[];
   inputDirectories: string[];
   recordDirectories: string[];
+  writingDirectories: string[];
 }
 
 export const DEFAULT_DATA_SCOPE: WorkbenchDataScope = {
@@ -12,6 +13,7 @@ export const DEFAULT_DATA_SCOPE: WorkbenchDataScope = {
   taskDirectories: [],
   inputDirectories: [],
   recordDirectories: [],
+  writingDirectories: [],
 };
 
 export function normalizeDirectoryList(value: string | string[]): string[] {
@@ -30,11 +32,12 @@ export function resolveDataScope(scope: Partial<WorkbenchDataScope> = {}): Workb
     problemDirectories: normalizeDirectoryList(scope.problemDirectories ?? DEFAULT_DATA_SCOPE.problemDirectories),
     taskDirectories: normalizeDirectoryList(scope.taskDirectories ?? DEFAULT_DATA_SCOPE.taskDirectories),
     inputDirectories: normalizeDirectoryList(scope.inputDirectories ?? DEFAULT_DATA_SCOPE.inputDirectories),
+    writingDirectories: normalizeDirectoryList(scope.writingDirectories ?? DEFAULT_DATA_SCOPE.writingDirectories),
     recordDirectories: normalizeDirectoryList(scope.recordDirectories ?? DEFAULT_DATA_SCOPE.recordDirectories),
   };
 }
 
 export function allDataDirectories(scope: Partial<WorkbenchDataScope> = {}): string[] {
   const resolved = resolveDataScope(scope);
-  return normalizeDirectoryList([...resolved.projectDirectories, ...resolved.problemDirectories, ...resolved.taskDirectories, ...resolved.inputDirectories, ...resolved.recordDirectories]);
+  return normalizeDirectoryList([...resolved.projectDirectories, ...resolved.problemDirectories, ...resolved.taskDirectories, ...resolved.inputDirectories, ...resolved.recordDirectories, ...resolved.writingDirectories]);
 }
