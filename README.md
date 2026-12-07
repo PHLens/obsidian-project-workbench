@@ -99,6 +99,14 @@ The workbench title and icon return to the current project home. Header **Back**
 
 Built-in problem notes include a Dataview list under **Reference**. It lists notes whose `problems` property contains the current problem link, across all Vault directories, and excludes notes with `type: project`. Rendering this list requires the Dataview plugin.
 
+## Writing practice
+
+Configure **Writing directories** with your existing draft folder, then choose **Writing** in a project. Create a draft or associate an existing `type: writing` note. Existing drafts open unchanged; **Enable writing practice** previews the structure before adding it.
+
+Start with a candidate claim and evidence gaps. Introduction, Method, and Experiments each offer a place for an outline, a prose attempt, evidence, feedback, and the next revision. **Continue practice** opens that region in Obsidian’s editor. These prompts support reasoning; they do not score whether a paper is ready.
+
+Use **Add material** to link a note, heading, or existing record block and explain what it supports or questions. Reassign it to a section, repair its link, or remove the association without changing the source. All practice and source associations stay in the draft’s Markdown. The test Vault includes a complete generic example and an untouched legacy Introduction.
+
 ## Research progress in daily notes
 
 Use **Record Research** from the command palette or assign it a native Obsidian hotkey. Each problem card also has **Record progress**, and the project progress page offers the same action. All entry points open one form with an optional title, Markdown body, and project/problem associations. Current problem notes and unambiguous material associations are preselected; selected text can prefill the body. Saving leaves the current editor in place.
