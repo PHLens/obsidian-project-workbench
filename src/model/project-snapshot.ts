@@ -1,9 +1,11 @@
-import { parseNotes, parseNote, titleFor, firstHeading } from './frontmatter';
-import type { ChangeSummary, FilteredWorkbenchState, Note, PendingInputSummary, ProjectSnapshot, ProjectSummary, ProblemSummary, SourceRef, TaskSummary, TimelineEvent, VaultFile, WorkbenchFilters } from './types';
+import { readValidationPlan } from './validation-plan';
+import { parseNotes, parseNote, titleFor } from './frontmatter';
+import type { FilteredWorkbenchState, Note, PendingInputSummary, ProjectSnapshot, ProjectSummary, ProblemSummary, SourceRef, TaskSummary, TimelineEvent, VaultFile, WorkbenchFilters } from './types';
 export type { VaultFile } from './types';
 import { linkMatches, resolveProblemScope } from './types';
 import { isPathInDirectories, resolveDataScope } from './data-scope';
 import { buildInboxIndex, inboxForProject } from './inbox';
+import { projectProgressRecords } from './progress-index';
 import { problemOverview, readNextSteps } from './next-steps';
 
 function asString(value: unknown): string | undefined { return typeof value === 'string' && value.trim() ? value.trim() : undefined; }
@@ -25,7 +27,7 @@ function goalText(note: Note): string | undefined {
 }
 
 function projectSummary(note: Note): ProjectSummary {
-  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), currentGate: asString(note.frontmatter.current_gate), nextMilestone: asString(note.frontmatter.next_milestone), goal: goalText(note), archived: isArchived(note), searchText: `${note.content}\n${asString(note.frontmatter.source) ?? ''}`, source: source(note.path, 'project') };
+  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), currentGate: asString(note.frontmatter.current_gate), nextMilestone: asString(note.frontmatter.next_milestone), goal: goalText(note), researchQuestion: asString(note.frontmatter.research_question), paperClaim: asString(note.frontmatter.paper_claim), archived: isArchived(note), searchText: `${note.content}\n${asString(note.frontmatter.source) ?? ''}`, source: source(note.path, 'project') };
 }
 
 export function buildProjectIndex(files: VaultFile[], options: { includeArchived?: boolean; projectDirectories?: string[] } = {}): ProjectSummary[] {
@@ -36,7 +38,7 @@ export function buildProjectIndex(files: VaultFile[], options: { includeArchived
 
 function problemSummary(note: Note, focus: Set<string>): ProblemSummary {
   const steps = readNextSteps(note);
-  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), stage: asString(note.frontmatter.stage), researchRole: asString(note.frontmatter.research_role), tags: asLinks(note.frontmatter.tags), project: asString(note.frontmatter.project), focus: focus.has(note.path), archived: isArchived(note), lastUpdated: asString(note.frontmatter.dateModified) ?? asString(note.frontmatter.updated) ?? asString(note.frontmatter.date), nextSteps: steps.items.map(item => item.text), nextStepItems: steps.items, nextStepHeading: steps.heading === undefined ? undefined : { text: steps.heading, line: steps.line! }, summary: problemOverview(note), searchText: note.content, source: source(note.path, 'problem') };
+  return { path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), stage: asString(note.frontmatter.stage), researchRole: asString(note.frontmatter.research_role), tags: asLinks(note.frontmatter.tags), project: asString(note.frontmatter.project), focus: focus.has(note.path), archived: isArchived(note), lastUpdated: asString(note.frontmatter.dateModified) ?? asString(note.frontmatter.updated) ?? asString(note.frontmatter.date), nextSteps: steps.items.map(item => item.text), nextStepItems: steps.items, nextStepHeading: steps.heading === undefined ? undefined : { text: steps.heading, line: steps.line! }, summary: problemOverview(note), validationPlan: readValidationPlan(note.content), searchText: note.content, source: source(note.path, 'problem') };
 }
 
 export function resolveProjectProblems(project: Note, notes: Note[]): { confirmed: ProblemSummary[]; empty: boolean } {
@@ -46,7 +48,7 @@ export function resolveProjectProblems(project: Note, notes: Note[]): { confirme
   return { confirmed: problems, empty: problems.length === 0 };
 }
 
-export function buildProjectSnapshot(files: VaultFile[], projectPath: string, options: { includeArchived?: boolean; projectDirectories?: string[]; problemDirectories?: string[]; taskDirectories?: string[]; inputDirectories?: string[]; recordDirectories?: string[] } = { includeArchived: true }): ProjectSnapshot {
+export function buildProjectSnapshot(files: VaultFile[], projectPath: string, options: { includeArchived?: boolean; projectDirectories?: string[]; problemDirectories?: string[]; taskDirectories?: string[]; inputDirectories?: string[]; recordDirectories?: string[]; progressHeading?: string } = { includeArchived: true }): ProjectSnapshot {
   const dataScope = resolveDataScope(options);
   const notes = parseNotes(files);
   const project = notes.find((note) => note.path === projectPath);
@@ -57,8 +59,7 @@ export function buildProjectSnapshot(files: VaultFile[], projectPath: string, op
   const problems: ProblemSummary[] = notes.filter((note) => scope.has(note.path) && (options.includeArchived || !isArchived(note))).map((note) => problemSummary(note, focus));
   const tasks: TaskSummary[] = notes.filter((note) => (!options.taskDirectories || isPathInDirectories(note.path, dataScope.taskDirectories)) && hasTag(note, 'task') && asLinks(note.frontmatter.projects).some((value) => linkMatches(value, project.path, notes) || [...scope].some((path) => linkMatches(value, path, notes))) && (options.includeArchived || !isArchived(note))).map((note) => ({ path: note.path, title: titleFor(note), status: asString(note.frontmatter.status), priority: asString(note.frontmatter.priority), due: asString(note.frontmatter.due), projects: asLinks(note.frontmatter.projects), archived: isArchived(note), searchText: note.content, source: source(note.path, 'task') }));
   const pendingInputs = inboxForProject(buildInboxIndex(files, { inputDirectories: options.inputDirectories, includeArchived: options.includeArchived }), project.path, [...scope], files).filter((entry) => entry.status === 'pending');
-  const scopedTitles = [titleFor(project), ...[...scope].map((path) => { const n = notes.find(x => x.path === path); return n ? titleFor(n) : ''; }).filter(Boolean)];
-  const records: ChangeSummary[] = notes.filter((note) => (!options.recordDirectories || isPathInDirectories(note.path, dataScope.recordDirectories)) && /(?:^|\/)\d{4}-\d{2}-\d{2}\.md$/.test(note.path) && scopedTitles.some((title) => (note.body ?? '').includes(title))).map((note) => ({ path: note.path, title: firstHeading(note) ?? titleFor(note), date: note.path.match(/(\d{4}-\d{2}-\d{2})/)?.[1], source: source(note.path, 'record') }));
+  const records = projectProgressRecords(files, project.path, [...scope], options);
   return { schemaVersion: 1, project: projectSummary, problems, focusProblemPaths: [...focus], tasks, pendingInputs, records, generatedAt: 'snapshot' };
 }
 
@@ -66,8 +67,8 @@ function projectSummaryFor(note: Note): ProjectSummary { return projectSummary(n
 
 export function buildTimelineEvents(files: VaultFile[], snapshot: ProjectSnapshot, options: { recordDirectories?: string[] } = {}): TimelineEvent[] {
   const recordDirectories = options.recordDirectories ? resolveDataScope(options).recordDirectories : undefined;
-  const records = snapshot.records.map((record) => ({ path: record.path, title: record.title, date: record.date, kind: 'record' as const, source: record.source }));
-  if (records.length) return records.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || a.path.localeCompare(b.path));
+  const records = snapshot.records.map((record) => ({ path: record.path, title: record.title, date: record.date, time: record.time, entryId: record.entryId, heading: record.heading, line: record.line, recordGroup: record.recordGroup, body: record.body, kind: 'record' as const, source: record.source }));
+  if (records.length) return records.sort((a, b) => ((b.date ?? '') + (b.time ?? '')).localeCompare((a.date ?? '') + (a.time ?? '')) || (b.line ?? 0) - (a.line ?? 0) || a.path.localeCompare(b.path));
   const paths = new Set([snapshot.project.source.path, ...snapshot.problems.map((p) => p.path), ...snapshot.tasks.map((t) => t.path), ...snapshot.pendingInputs.map((p) => p.path)]);
   return files.filter((file) => paths.has(file.path) && (!recordDirectories || !isPathInDirectories(file.path, recordDirectories))).map((file) => ({ path: file.path, title: file.path.split('/').pop()?.replace(/\.md$/, '') ?? file.path, kind: 'file-update' as const, label: '文件更新', date: file.mtime ? new Date(file.mtime).toISOString().slice(0, 10) : undefined, source: source(file.path, 'file-update', '文件更新') })).sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || a.path.localeCompare(b.path));
 }

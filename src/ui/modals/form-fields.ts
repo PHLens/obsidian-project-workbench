@@ -1,4 +1,5 @@
 export type ModalFieldKey =
+  | 'progressTitle' | 'progressBody' | 'progressProject' | 'progressProblem'
   | 'problemStatus' | 'problemStage' | 'researchRole'
   | 'taskStatus' | 'taskPriority' | 'taskDue'
   | 'currentGate' | 'nextMilestone'
@@ -13,6 +14,10 @@ export function getModalFieldAttributes(options: { key: ModalFieldKey; control: 
 }
 
 const FIELD_COPY: Record<ModalFieldKey, ModalFieldCopy> = {
+  progressTitle: { label: '进展标题（可选）', description: '简短概括这次记录；留空使用时间和正文预览。' },
+  progressBody: { label: '进展正文', description: '记录完成的工作、结果、想法或下一步，支持 Markdown。' },
+  progressProject: { label: '关联项目（可选）', description: '自动带入当前项目，也可以调整或清空。' },
+  progressProblem: { label: '关联问题（可选）', description: '同一天同一问题的记录会归到同一个日记小节。' },
   captureTitle: { label: '资料标题', description: '写一个便于稍后找到的标题；可以先记录，再整理关联。' },
   captureKind: { label: '资料类型', description: '选择论文、想法或普通笔记。' },
   captureDirectory: { label: '保存目录', description: '相对 Vault 根目录；可选择该资料类型已配置的目录。' },

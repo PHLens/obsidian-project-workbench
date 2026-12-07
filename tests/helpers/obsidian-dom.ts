@@ -1,4 +1,5 @@
 import type { App, WorkspaceLeaf } from 'obsidian';
+export { default as moment } from 'moment';
 export class Modal {
   app: App;
   containerEl: HTMLElement;

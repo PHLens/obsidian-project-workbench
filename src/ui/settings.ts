@@ -36,7 +36,12 @@ export class ResearchWorkbenchSettingTab extends PluginSettingTab {
     directorySetting('问题目录', '只读取这些目录中的研究问题。', 'problemDirectories', plugin.settings.problemDirectories);
     directorySetting('任务目录', '只读取这些目录中的任务。', 'taskDirectories', plugin.settings.taskDirectories);
     directorySetting('资料默认目录', '资料类型未单独配置时使用这些目录；第一项为默认保存位置。', 'inputDirectories', plugin.settings.inputDirectories);
-    directorySetting('进展记录目录', '只读取这些目录中的日期记录。', 'recordDirectories', plugin.settings.recordDirectories);
+    directorySetting('进展记录目录', '读取这些目录中的研究进展，并限制日记写入范围；日记目录、日期格式和模板沿用 Daily Notes 设置。', 'recordDirectories', plugin.settings.recordDirectories);
+    let progressHeading = plugin.settings.progressHeading;
+    new Setting(this.containerEl).setName('研究记录小节标题').setDesc('默认 Research，兼容既有研究记录标题；修改后点击下方应用目录设置。').addText(text => {
+      text.inputEl.setAttribute('aria-label', '研究记录小节标题'); controls.push(text.inputEl);
+      text.setValue(progressHeading).onChange(value => { progressHeading = value; });
+    });
     new Setting(this.containerEl).setName('资料保存目录').setHeading();
     for (const [kind, name] of [['paper', '论文保存目录'], ['idea', '想法保存目录'], ['note', '笔记保存目录']] as const) {
       directorySetting(name, '读取、监听并统计这些目录中的资料。填写 Vault 根目录下已存在的相对目录，多个目录用逗号分隔；第一项为默认保存位置，录入时可切换。留空沿用资料默认目录。', kind, capture[kind]);
@@ -47,13 +52,14 @@ export class ResearchWorkbenchSettingTab extends PluginSettingTab {
     new Setting(this.containerEl).setName('应用目录设置').setDesc('统一保存以上目录配置并更新工作台。').addButton(button => button.setButtonText('应用目录设置').setCta().onClick(async () => {
       if (saving) return;
       error.setText(''); message.setText('');
+      if (!progressHeading.trim() || /[\r\n#]/.test(progressHeading)) { error.setText('研究记录小节标题请输入单行文字，不包含 #。'); return; }
       const parsed = new Map<string, string[]>();
       for (const [key, draft] of drafts) {
         try { parsed.set(key, parseDirectoryDraft(draft.value)); }
         catch (reason) { error.setText(`${draft.name}：${reason instanceof Error ? reason.message : String(reason)}`); return; }
       }
       saving = true; button.setDisabled(true); controls.forEach(control => { control.disabled = true; });
-      const patch: Partial<ResearchWorkbenchSettings> = { captureDirectories: { paper: parsed.get('paper')!, idea: parsed.get('idea')!, note: parsed.get('note')! } };
+      const patch: Partial<ResearchWorkbenchSettings> = { progressHeading: progressHeading.trim(), captureDirectories: { paper: parsed.get('paper')!, idea: parsed.get('idea')!, note: parsed.get('note')! } };
       scopeKeys.forEach(key => { patch[key] = parsed.get(key)!; });
       try { await plugin.saveSettings(patch); message.setText('目录设置已应用。'); }
       catch (reason) { error.setText(reason instanceof Error ? reason.message : String(reason)); }

@@ -1,4 +1,4 @@
-import type { ProjectSnapshot, ProjectSummary, TimelineEvent, ProblemSummary, PendingInputSummary, VaultFile } from '../../model/types';
+import type { ProjectSnapshot, ProjectSummary, TimelineEvent, ProblemSummary, PendingInputSummary, VaultFile, ChangeSummary } from '../../model/types';
 import { filterWorkbenchItems } from '../../model/project-snapshot';
 import { getInboxCounts, type InboxEntry, type InboxView, type InputKind, type InboxStatus } from '../../model/inbox';
 import type { WorkbenchViewState } from '../../model/view-state';
@@ -18,7 +18,9 @@ import { renderGoalsPanel } from '../panels/goals-panel';
 import { renderRecordsPanel } from '../panels/records-panel';
 import { renderProjectNotePanel } from '../panels/project-note-panel';
 
-export interface WorkbenchActions {
+import { renderResearchHistoryPanel, type ResearchHistoryActions } from '../panels/research-history-panel';
+
+export interface WorkbenchActions extends ResearchHistoryActions {
   goHome: () => void;
   goBack: () => void;
   goForward: () => void;
@@ -39,11 +41,13 @@ export interface WorkbenchActions {
   openTask: (path: string) => void;
   editTask: (path: string) => void;
   associateProblem: () => void;
+  recordProgress: (context?: CaptureContext) => void;
   recordIdea: (context?: CaptureContext) => void;
   addExistingNote: (context?: CaptureContext) => void;
   openGoals: () => void;
   editGoals: () => void;
   openRecords: () => void;
+  openRecord: (record: ChangeSummary) => void;
   openInbox: () => void;
   openPendingInbox: () => void;
   archive: (path: string) => void;
@@ -61,6 +65,7 @@ export interface WorkbenchActions {
   clearInboxAssociation: () => void;
 }
 export interface WorkbenchRenderContext {
+  registerPanelCleanup?: (dispose: () => void) => void;
   state: WorkbenchViewState;
   projects: ProjectSummary[];
   snapshot: ProjectSnapshot | null;
@@ -73,7 +78,7 @@ export interface WorkbenchRenderContext {
 }
 export interface WorkbenchLayoutState { regions: string[]; navigation: string[]; actions: string[]; problemRows: Array<{ title: string; status?: string; focus: boolean; source: string }>; emptyProblemState: boolean; }
 export function getWorkbenchLayoutState(context: WorkbenchRenderContext): WorkbenchLayoutState {
-  return { regions: ['topbar', 'project-sidebar', 'main-workspace', 'focus-panel', 'recent-timeline', 'pending-inbox'], navigation: ['项目工作台', '阶段目标', '进展记录', '收件箱', '项目笔记'], actions: ['新建项目', '记录想法', '新建问题', '从已有问题关联'],
+  return { regions: ['topbar', 'project-sidebar', 'main-workspace', 'focus-panel', 'recent-timeline', 'pending-inbox'], navigation: ['项目工作台', '阶段目标', '进展记录', '研究历程', '收件箱', '项目笔记'], actions: ['新建项目', '记录想法', '新建问题', '从已有问题关联'],
     problemRows: getProblemDisplayOrder(context.snapshot?.problems ?? [], context.state.problemFilter).map((problem) => ({ title: problem.title, status: problem.status, focus: problem.focus, source: problem.source.kind })), emptyProblemState: !context.snapshot?.problems.length };
 }
 export function renderWorkbench(container: HTMLElement, context: WorkbenchRenderContext, actions: WorkbenchActions): HTMLElement {
@@ -119,7 +124,8 @@ function renderWorkbenchContents(container: HTMLElement, context: WorkbenchRende
   if (context.state.panel === 'goals') {
     renderGoalsPanel(main, snapshot, actions.editGoals, (field, anchor) => actions.editProperty(snapshot.project.path, 'project', field, anchor)); return root;
   }
-  if (context.state.panel === 'records') { renderRecordsPanel(main, snapshot, (path) => actions.openTask(path)); return root; }
+  if (context.state.panel === 'history') { context.state.history ??= {}; const dispose = renderResearchHistoryPanel(main, snapshot, context.state.history, actions); context.registerPanelCleanup?.(dispose); return root; }
+  if (context.state.panel === 'records') { renderRecordsPanel(main, snapshot, actions.openRecord, () => actions.recordProgress()); return root; }
   if (context.state.panel === 'project-note') { renderProjectNotePanel(main, snapshot, () => actions.openTask(snapshot.project.path)); return root; }
   const header = main.createDiv({ cls: 'rw-project-header' }); header.createDiv({ cls: 'rw-project-kicker', text: '研究项目' });
   const titleLine = header.createDiv({ cls: 'rw-project-title-line' }); const mark = titleLine.createSpan({ cls: 'rw-project-mark' }); renderIcon(mark, 'network');

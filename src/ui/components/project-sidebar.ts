@@ -20,7 +20,7 @@ export function renderProjectSidebar(container: HTMLElement, projects: ProjectSu
   aside.createDiv({ cls: 'rw-sidebar-rule' });
   const nav = aside.createDiv({ cls: 'rw-sidebar-nav' });
   const entries: Array<[WorkbenchPanel, string, string]> = [
-    ['workspace', 'layout-dashboard', '项目工作台'], ['goals', 'flag', '阶段目标'], ['records', 'clock-3', '进展记录'], ['inbox', 'inbox', '收件箱'],
+    ['workspace', 'layout-dashboard', '项目工作台'], ['goals', 'flag', '阶段目标'], ['records', 'clock-3', '进展记录'], ['history', 'git-branch', '研究历程'], ['inbox', 'inbox', '收件箱'],
   ];
   for (const [panel, icon, label] of entries) {
     const item = nav.createEl('button', { cls: `rw-nav-item ${state.panel === panel ? 'is-active' : ''}` });

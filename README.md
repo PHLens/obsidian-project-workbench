@@ -99,6 +99,32 @@ The workbench title and icon return to the current project home. Header **Back**
 
 Built-in problem notes include a Dataview list under **Reference**. It lists notes whose `problems` property contains the current problem link, across all Vault directories, and excludes notes with `type: project`. Rendering this list requires the Dataview plugin.
 
+## Research progress in daily notes
+
+Use **Record Research** from the command palette or assign it a native Obsidian hotkey. Each problem card also has **Record progress**, and the project progress page offers the same action. All entry points open one form with an optional title, Markdown body, and project/problem associations. Current problem notes and unambiguous material associations are preselected; selected text can prefill the body. Saving leaves the current editor in place.
+
+Configure **Progress record directories** to include the active Daily Notes folder. The plugin follows the device's Daily Notes directory, filename format, and template. When Daily Notes configuration is unavailable, the first record directory and ISO date filenames are used. Daily targets outside the configured record scope are rejected. Directory and research-section edits take effect through **Apply directory settings**.
+
+A missing daily note is created from its configured template. Standard title/date/time variables and optional Templater execution are supported. Records use the local date/time displayed when the form opens. Entries for the same problem share a daily section, with individual timestamped records and stable source identifiers. Unrelated journal sections remain intact. Failed saves retain the draft, and a changed destination requires confirming the newly displayed target.
+
+The progress page and recent timeline display individual linked records. **Original / Edit** opens the current record in its daily source, even after preceding text shifts its line. Existing flat timestamp records, compatible research headings, and linked research bullets remain readable. Plain title mentions and links inside code examples do not create associations. Record parsing reuses the existing scoped file caches.
+
+QuickAdd is optional. [The adapter example](examples/quickadd-record-research.js) forwards an existing QuickAdd shortcut to the native API. When adapting a script shared with other record modes, delegate only its research branch. The Workbench command and buttons work with QuickAdd disabled.
+
+Other integrations can call the enabled plugin's `recordResearch({ projectPath, problemPath, sourcePath, initialBody })` method. Every option is optional; the promise resolves to the saved source/entry or `null` on cancellation. This uses the same dialog and guarded save path as the native command.
+
+## Research history and validation reasoning
+
+Open **Research history** in the project sidebar to trace research rounds and their explicit continuations. The header shows the project's optional current research question (`research_question`) and tentative paper contribution (`paper_claim`). **Edit research direction** updates those fields with conflict protection.
+
+Each problem card has **Validation plan**: the judgment to test, why it matters, the method or controls, and interpretation criteria. The plan is stored in a delimited Markdown block under `## Validation Plan`; manual text and other sections remain intact. **Record Research** keeps its quick body-first flow and adds an optional reasoning section. By default, saving snapshots the currently selected problem's plan. Individually filled fields override that snapshot, and inheritance can be disabled. Later plan edits do not change historical records.
+
+A round can include its judgment, reason, method, criteria, interpretation, next action with rationale, and a continue/revise/pause/stop decision. Select **Previous records** to add explicit parents and an optional shared continuation reason. Parent candidates load only when expanded. **Continue from here** opens the same native capture form with that round selected as a parent. Record observations stay in the original daily note; readable reasoning and portable Obsidian block links are saved alongside them.
+
+The graph uses chronological rows with branches and only draws explicitly recorded connections. Dates alone do not establish causality. Select a round for full observations, reasoning, source actions, and prior reasoning revisions. Missing context is labeled pending. **Supplement reasoning** preserves the original body and timestamp, labels later additions, and keeps previous reasoning revisions. Legacy records without stable identifiers become eligible parents only after an explicit supplement save; opening or canceling a form does not modify them. Ambiguous source records, unavailable parents, self-links, and cyclic edits are rejected.
+
+Use graph/list mode, problem filtering, zoom, and older/newer navigation. Pages contain at most 40 rounds, and parent actions can navigate across pages. Unavailable, duplicate, or cyclic manually edited references are reported for source inspection. The responsive layout places details below the graph in narrow panes. Selection and capture typing do not reread daily notes; scoped caches and disposed layout observers bound background work.
+
 ## Adjustable columns and problem cards
 
 Drag the separators to adjust navigation and context widths. Focus a separator and use the arrow keys to resize it; Home or a double click restores its default width. Header controls collapse either side and restore it, and the focus control temporarily shows only the main area. Requested widths and visibility are stored in the active configuration's local `data.json`.

@@ -29,7 +29,7 @@ export function validateTemplatePath(path: string): void {
   }
 }
 
-function frontmatterIsValid(raw: string): void {
+export function validateTemplateFrontmatter(raw: string): void {
   const match = raw.match(/^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) return;
   try {
@@ -58,7 +58,7 @@ export async function readTemplate(app: App, path: string, variables: Record<str
   const file = app.vault.getFileByPath(path) as TFile | null;
   if (!file || file.extension !== 'md') throw new Error('找不到模板文件：' + path);
   const rendered = renderTemplate(await app.vault.read(file), variables);
-  frontmatterIsValid(rendered);
+  validateTemplateFrontmatter(rendered);
   return rendered;
 }
 
@@ -69,7 +69,7 @@ export async function createConfiguredNote(app: App, templatePath: string, direc
   const raw = await app.vault.read(templateFile);
   if (!templateUsesTemplater(raw)) {
     const content = renderTemplate(raw, variables);
-    frontmatterIsValid(content);
+    validateTemplateFrontmatter(content);
     return { path: directory + '/' + filename + '.md', content, usedTemplater: false, captureContentInBody: templateBody(raw).includes('{{content}}') };
   }
   const pluginManager = (app as any).plugins;
