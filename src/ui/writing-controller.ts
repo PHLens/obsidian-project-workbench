@@ -6,6 +6,9 @@ import { scanMarkdownLines, markdownHeading, markdownHeadingText } from '../mode
 import { type WritingMaterial, type WritingRegion, type WritingStage, WRITING_STAGES } from '../model/writing-types';
 import type { VaultFile } from '../model/types';
 import { ResearchTextModal } from './modals/research-text-modal';
+import { WritingAssociateModal } from './modals/writing-associate-modal';
+import { resolveAssociationPath, stringLinks } from '../model/inbox';
+import { titleFor } from '../model/frontmatter';
 import { WritingCreateModal } from './modals/writing-create-modal';
 import { WritingInitModal } from './modals/writing-init-modal';
 import { WritingMaterialModal } from './modals/writing-material-modal';
@@ -23,9 +26,22 @@ export class WritingController {
  private async save(path:string,hash:string,change:WritingChange){if(this.disposed)throw new Error('写作工作区已关闭，请重新打开。');await saveWritingChange(this.app,path,hash,change,this.options.scope());await this.options.saved(path);}
  create():void{const projectPath=this.options.projectPath();this.show(new WritingCreateModal(this.app,this.options.scope().writingDirectories,async input=>{if(this.disposed)throw new Error('工作区已关闭。');const path=await createWritingNote(this.app,{...input,projectPath},this.options.scope());await this.options.saved(path);}));}
  async associate():Promise<void>{
-  const projectPath=this.options.projectPath();const files=this.options.files().filter(f=>isPathInDirectories(f.path,this.options.scope().writingDirectories)&&parseNote(f).frontmatter.type==='writing');
-  class Associate extends WritingFormModal { constructor(app:App,private items:VaultFile[],private submit:(p:string)=>Promise<void>){super(app);}onOpen(){this.titleEl.setText('关联已有稿件');this.contentEl.createEl('p',{text:'保留稿件原有关联，添加到当前项目。'});const select=this.field('稿件').createEl('select',{cls:'rw-modal-control'});this.items.forEach(f=>select.createEl('option',{text:f.path,value:f.path}));this.actions('关联稿件',()=>this.submit(select.value));} }
-  this.show(new Associate(this.app,files,async path=>{if(!path)throw new Error('没有可关联稿件，请先创建或配置写作目录。');const current=await this.read(path);await this.save(path,current.hash,{kind:'associate',projectPath});}));
+  const projectPath = this.options.projectPath(), scope = this.options.scope(), files = this.options.files();
+  const candidates = files.flatMap(file => {
+    if (!isPathInDirectories(file.path, scope.writingDirectories) || scope.templatePaths.includes(file.path)) return [];
+    try {
+      const note = parseNote(file), fm = note.frontmatter;
+      const needsType = fm.type == null || (typeof fm.type === 'string' && !fm.type.trim());
+      if ((!needsType && fm.type !== 'writing') || fm.archived === true || fm.archived === 'true' || fm.status === 'archived') return [];
+      return [{ path: file.path, title: titleFor(note), needsType, hash: sha256(file.content),
+        associated: [...stringLinks(fm.project), ...stringLinks(fm.projects)].some(link => resolveAssociationPath(link, files) === projectPath) }];
+    } catch { return []; }
+  }).sort((a, b) => a.title.localeCompare(b.title));
+  this.show(new WritingAssociateModal(this.app, candidates, async path => {
+    const candidate = candidates.find(item => item.path === path);
+    if (!candidate || candidate.associated) throw new Error('请选择尚未关联的稿件。');
+    await this.save(path, candidate.hash, { kind: 'associate', projectPath, adopt: candidate.needsType });
+  }));
  }
  async initialize(path:string):Promise<void>{const current=await this.read(path);const plan=planWritingInitialization(current.content);this.show(new WritingInitModal(this.app,plan,()=>this.save(path,current.hash,{kind:'initialize'})));}
  async importMaterials(path:string):Promise<void>{const current=await this.read(path);const content=importWritingMaterials(current.content);this.show(new WritingInitModal(this.app,{content,additions:['将原有素材关联加入 Materials；原属性和来源笔记均保留。'],changed:content!==current.content},()=>this.save(path,current.hash,{kind:'import-materials'})));}

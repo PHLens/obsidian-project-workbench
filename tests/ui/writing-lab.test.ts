@@ -51,3 +51,29 @@ it('restores the default draft when navigating back to a writing page with no ex
  await v.setState({projectPath:'Projects/P.md',panel:'writing'},{history:false});
  expect(document.querySelector('[data-writing-title]')?.textContent).toBe('A');v.onunload();
 });
+it('associates an untyped existing note through an explicit searchable picker',async()=>{
+ const {browser}=setupDom();const untyped='---\ntags: [note]\ncustom: kept # comment\n---\n# Hardware definition\n\nKeep all original prose.\n';
+ const t=interactiveVault({'Projects/P.md':project,'Writing/P.md':draft,'Writing/Definition.md':untyped,'Writing/Problem.md':'---\ntype: problem\n---\n# Q'},['Writing','Projects']);
+ const v=new ResearchWorkbenchView({app:t.app} as unknown as WorkspaceLeaf,scope);await v.onOpen();button('写作').click();button('关联已有稿件').click();await flushUi();
+ const search=document.querySelector<HTMLInputElement>('[aria-label="搜索已有稿件"]');expect(search).not.toBeNull();
+ expect(document.querySelector<HTMLInputElement>('[data-writing-path="Writing/P.md"] input')?.disabled).toBe(true);
+ expect(document.querySelector('[data-writing-path="Writing/Problem.md"]')).toBeNull();
+ search!.value='Definition';search!.dispatchEvent(new browser.Event('input',{bubbles:true}) as unknown as Event);
+ document.querySelector<HTMLInputElement>('[data-writing-path="Writing/Definition.md"] input')!.click();
+ expect(document.querySelector('.modal-content')?.textContent).toContain('设为稿件');expect(t.modify).not.toHaveBeenCalled();
+ button('关联稿件').click();await flushUi();await flushUi();
+ expect(document.querySelector('[data-writing-title]')?.textContent).toBe('Definition');
+ const next=t.contents.get('Writing/Definition.md')!;expect(next).toContain('type: writing');expect(next).toContain('custom: kept # comment');expect(next).toContain('# Hardware definition\n\nKeep all original prose.\n');v.onunload();
+});
+it('cancels untyped-note association without modifying the note',async()=>{
+ setupDom();const raw='# Existing draft\nOriginal';const t=interactiveVault({'Projects/P.md':project,'Writing/U.md':raw},['Writing','Projects']);
+ const v=new ResearchWorkbenchView({app:t.app} as unknown as WorkspaceLeaf,scope);await v.onOpen();button('写作').click();button('关联已有稿件').click();await flushUi();
+ document.querySelector<HTMLInputElement>('[data-writing-path="Writing/U.md"] input')!.click();button('取消').click();
+ expect(t.contents.get('Writing/U.md')).toBe(raw);expect(t.modify).not.toHaveBeenCalled();v.onunload();
+});
+it('rejects external edits made while the association picker is open',async()=>{
+ setupDom();const raw='# Existing draft\nOriginal';const t=interactiveVault({'Projects/P.md':project,'Writing/U.md':raw},['Writing','Projects']);
+ const v=new ResearchWorkbenchView({app:t.app} as unknown as WorkspaceLeaf,scope);await v.onOpen();button('写作').click();button('关联已有稿件').click();await flushUi();
+ document.querySelector<HTMLInputElement>('[data-writing-path="Writing/U.md"] input')!.click();t.contents.set('Writing/U.md',raw+'\nExternal edit');button('关联稿件').click();await flushUi();
+ expect(document.querySelector('.modal-content [role=alert]')?.textContent).toContain('冲突');expect(t.contents.get('Writing/U.md')).toBe(raw+'\nExternal edit');expect(document.querySelector<HTMLInputElement>('[data-writing-path="Writing/U.md"] input')!.checked).toBe(true);v.onunload();
+});

@@ -10575,6 +10575,56 @@ var WritingFormModal = class extends import_obsidian14.Modal {
   }
 };
 
+// src/ui/modals/writing-associate-modal.ts
+var WritingAssociateModal = class extends WritingFormModal {
+  constructor(app, candidates, submit) {
+    super(app);
+    this.candidates = candidates;
+    this.submit = submit;
+  }
+  onOpen() {
+    this.titleEl.setText("\u5173\u8054\u5DF2\u6709\u7A3F\u4EF6");
+    this.contentEl.addClass("rw-modal-form");
+    this.contentEl.createEl("p", { text: "\u4ECE\u5199\u4F5C\u76EE\u5F55\u9009\u62E9\u7B14\u8BB0\uFF1B\u4FDD\u7559\u6B63\u6587\u548C\u5DF2\u6709\u9879\u76EE\u5173\u8054\u3002\u672A\u5206\u7C7B\u7B14\u8BB0\u4F1A\u5728\u786E\u8BA4\u65F6\u8BBE\u4E3A\u7A3F\u4EF6\u3002" });
+    const search = this.field("\u641C\u7D22\u5DF2\u6709\u7A3F\u4EF6").createEl("input", { cls: "rw-modal-control", type: "search", placeholder: "\u540D\u79F0\u6216\u8DEF\u5F84", attr: { "aria-label": "\u641C\u7D22\u5DF2\u6709\u7A3F\u4EF6" } });
+    const list = this.contentEl.createDiv({ cls: "rw-association-results" });
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", "\u5DF2\u6709\u7A3F\u4EF6");
+    const selection = this.contentEl.createEl("p", { cls: "rw-form-description", attr: { role: "status" } });
+    let selected;
+    const render = () => {
+      list.empty();
+      const query = search.value.trim().toLocaleLowerCase();
+      const candidates = this.candidates.filter((item) => `${item.title} ${item.path}`.toLocaleLowerCase().includes(query));
+      for (const item of candidates.slice(0, 40)) {
+        const row = list.createEl("label", { cls: "rw-association-option" });
+        row.dataset.writingPath = item.path;
+        const radio = row.createEl("input", { type: "radio" });
+        radio.name = "existing-writing";
+        radio.value = item.path;
+        radio.checked = selected?.path === item.path;
+        radio.disabled = item.associated;
+        const body = row.createSpan();
+        body.createEl("strong", { text: item.title });
+        body.createEl("small", { text: item.path });
+        body.createEl("small", { text: item.associated ? "\u5DF2\u5173\u8054\u5F53\u524D\u9879\u76EE" : item.needsType ? "\u672A\u5206\u7C7B\u7B14\u8BB0 \xB7 \u786E\u8BA4\u540E\u8BBE\u4E3A\u7A3F\u4EF6" : "\u5DF2\u6709\u7A3F\u4EF6" });
+        radio.onchange = () => {
+          selected = item;
+          selection.setText(item.title + (item.needsType ? "\uFF1A\u786E\u8BA4\u5173\u8054\u65F6\u5C06\u8865\u4E0A type: writing\uFF0C\u6B63\u6587\u4FDD\u7559\u3002" : "\uFF1A\u6DFB\u52A0\u5230\u5F53\u524D\u9879\u76EE\uFF0C\u4FDD\u7559\u5DF2\u6709\u9879\u76EE\u5173\u8054\u3002"));
+        };
+      }
+      if (!candidates.length) list.createEl("p", { cls: "rw-muted", text: this.candidates.length ? "\u6CA1\u6709\u5339\u914D\u7684\u7A3F\u4EF6\uFF1B\u5C1D\u8BD5\u5176\u4ED6\u540D\u79F0\u3002" : "\u5199\u4F5C\u76EE\u5F55\u6CA1\u6709\u53EF\u9009\u7B14\u8BB0\u3002\u53EF\u5148\u521B\u5EFA\u7A3F\u4EF6\uFF0C\u6216\u5728\u63D2\u4EF6\u8BBE\u7F6E\u4E2D\u8C03\u6574\u5199\u4F5C\u76EE\u5F55\u3002" });
+      if (candidates.length > 40) list.createEl("small", { cls: "rw-muted", text: "\u8F93\u5165\u66F4\u591A\u5173\u952E\u8BCD\u7F29\u5C0F\u8303\u56F4\u3002" });
+    };
+    search.oninput = render;
+    render();
+    this.actions("\u5173\u8054\u7A3F\u4EF6", async () => {
+      if (!selected || selected.associated) throw new Error("\u8BF7\u9009\u62E9\u4E00\u7BC7\u5C1A\u672A\u5173\u8054\u7684\u7B14\u8BB0\u3002");
+      await this.submit(selected.path);
+    });
+  }
+};
+
 // src/ui/modals/writing-create-modal.ts
 var WritingCreateModal = class extends WritingFormModal {
   constructor(app, directories, submit) {
@@ -10743,11 +10793,15 @@ function check(path, scope) {
   validateMarkdownPath(path);
   if (path.startsWith("/") || path.includes("\\") || path.split("/").some((p) => p === ".") || !isPathInDirectories(path, scope.writingDirectories) || scope.templatePaths.includes(path)) throw new Error("\u7A3F\u4EF6\u5DF2\u79BB\u5F00\u914D\u7F6E\u8303\u56F4\u6216\u5C5E\u4E8E\u6A21\u677F\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u3002");
 }
-function patchYaml(raw, patch) {
+function patchYaml(raw, patch, allowCreate = false) {
   const m = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(raw);
-  if (!m) throw new Error("\u7A3F\u4EF6\u7F3A\u5C11\u6709\u6548 YAML\u3002");
+  if (!m) {
+    if (!allowCreate || /^---[ \t]*(?:\r?\n|$)/.test(raw)) throw new Error("\u7A3F\u4EF6\u7F3A\u5C11\u6709\u6548 YAML\u3002");
+    const eol2 = raw.includes("\r\n") ? "\r\n" : "\n";
+    return "---" + eol2 + stringify3(patch).trimEnd().replace(/\r?\n/g, eol2) + eol2 + "---" + eol2 + raw;
+  }
   const doc = parseDocument(m[1]);
-  if (doc.errors.length || !doc.toJS() || typeof doc.toJS() !== "object" || Array.isArray(doc.toJS())) throw new Error("\u7A3F\u4EF6 YAML \u65E0\u6548\u3002");
+  if (doc.errors.length || doc.toJS() != null && (typeof doc.toJS() !== "object" || Array.isArray(doc.toJS()))) throw new Error("\u7A3F\u4EF6 YAML \u65E0\u6548\u3002");
   for (const [k, v] of Object.entries(patch)) if (v !== void 0) doc.set(k, v);
   const eol = raw.includes("\r\n") ? "\r\n" : "\n";
   return "---" + eol + String(doc).replace(/\r?\n/g, eol).trimEnd() + eol + "---" + eol + raw.slice(m[0].length);
@@ -10767,7 +10821,8 @@ async function saveWritingChange(app, path, expectedHash, change, scope) {
     if (file.path !== path) throw new Error("\u7A3F\u4EF6\u5DF2\u79FB\u52A8\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u3002");
     assertExpectedHash(raw, expectedHash);
     const fm = parseNote({ path, content: raw }).frontmatter;
-    if (fm.type !== "writing") throw new Error("\u6587\u4EF6\u5DF2\u4E0D\u662F\u7A3F\u4EF6\u3002");
+    const untyped = fm.type == null || typeof fm.type === "string" && !fm.type.trim();
+    if (fm.type !== "writing" && !(change.kind === "associate" && change.adopt && untyped)) throw new Error("\u6587\u4EF6\u5DF2\u4E0D\u662F\u7A3F\u4EF6\u3002");
     let next = raw;
     switch (change.kind) {
       case "import-materials":
@@ -10792,7 +10847,7 @@ async function saveWritingChange(app, path, expectedHash, change, scope) {
       case "associate": {
         const link = "[[" + change.projectPath.replace(/\.md$/, "") + "]]";
         const existing = [...stringLinks(fm.project), ...stringLinks(fm.projects)];
-        next = patchYaml(raw, { projects: [.../* @__PURE__ */ new Set([...existing, link])] });
+        next = patchYaml(raw, { ...untyped ? { type: "writing" } : {}, projects: [.../* @__PURE__ */ new Set([...existing, link])] }, change.adopt);
         break;
       }
     }
@@ -10865,26 +10920,28 @@ var WritingController = class {
     }));
   }
   async associate() {
-    const projectPath = this.options.projectPath();
-    const files = this.options.files().filter((f) => isPathInDirectories(f.path, this.options.scope().writingDirectories) && parseNote(f).frontmatter.type === "writing");
-    class Associate extends WritingFormModal {
-      constructor(app, items, submit) {
-        super(app);
-        this.items = items;
-        this.submit = submit;
+    const projectPath = this.options.projectPath(), scope = this.options.scope(), files = this.options.files();
+    const candidates = files.flatMap((file) => {
+      if (!isPathInDirectories(file.path, scope.writingDirectories) || scope.templatePaths.includes(file.path)) return [];
+      try {
+        const note = parseNote(file), fm = note.frontmatter;
+        const needsType = fm.type == null || typeof fm.type === "string" && !fm.type.trim();
+        if (!needsType && fm.type !== "writing" || fm.archived === true || fm.archived === "true" || fm.status === "archived") return [];
+        return [{
+          path: file.path,
+          title: titleFor(note),
+          needsType,
+          hash: sha256(file.content),
+          associated: [...stringLinks(fm.project), ...stringLinks(fm.projects)].some((link) => resolveAssociationPath(link, files) === projectPath)
+        }];
+      } catch {
+        return [];
       }
-      onOpen() {
-        this.titleEl.setText("\u5173\u8054\u5DF2\u6709\u7A3F\u4EF6");
-        this.contentEl.createEl("p", { text: "\u4FDD\u7559\u7A3F\u4EF6\u539F\u6709\u5173\u8054\uFF0C\u6DFB\u52A0\u5230\u5F53\u524D\u9879\u76EE\u3002" });
-        const select = this.field("\u7A3F\u4EF6").createEl("select", { cls: "rw-modal-control" });
-        this.items.forEach((f) => select.createEl("option", { text: f.path, value: f.path }));
-        this.actions("\u5173\u8054\u7A3F\u4EF6", () => this.submit(select.value));
-      }
-    }
-    this.show(new Associate(this.app, files, async (path) => {
-      if (!path) throw new Error("\u6CA1\u6709\u53EF\u5173\u8054\u7A3F\u4EF6\uFF0C\u8BF7\u5148\u521B\u5EFA\u6216\u914D\u7F6E\u5199\u4F5C\u76EE\u5F55\u3002");
-      const current = await this.read(path);
-      await this.save(path, current.hash, { kind: "associate", projectPath });
+    }).sort((a, b) => a.title.localeCompare(b.title));
+    this.show(new WritingAssociateModal(this.app, candidates, async (path) => {
+      const candidate = candidates.find((item) => item.path === path);
+      if (!candidate || candidate.associated) throw new Error("\u8BF7\u9009\u62E9\u5C1A\u672A\u5173\u8054\u7684\u7A3F\u4EF6\u3002");
+      await this.save(path, candidate.hash, { kind: "associate", projectPath, adopt: candidate.needsType });
     }));
   }
   async initialize(path) {

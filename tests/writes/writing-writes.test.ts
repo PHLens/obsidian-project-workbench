@@ -25,3 +25,21 @@ it('creates a minimal draft in the configured existing folder and refuses collis
  await expect(createWritingNote(t.app,input,scope)).rejects.toThrow();
  await expect(createWritingNote(t.app,{...input,title:'../escape'},scope)).rejects.toThrow();expect(t.contents.size).toBe(2);
 });
+it('explicitly adopts an untyped draft and preserves associations and the original body',async()=>{
+ const raw='# Existing draft\n\nNo properties yet.\n';const t=memoryVault({'Writing/U.md':raw,'Projects/P.md':'---\ntype: project\n---\n# P'},['Writing']);
+ await expect(saveWritingChange(t.app,'Writing/U.md',sha256(raw),{kind:'associate',projectPath:'Projects/P.md'},scope)).rejects.toThrow();
+ await saveWritingChange(t.app,'Writing/U.md',sha256(raw),{kind:'associate',projectPath:'Projects/P.md',adopt:true},scope);
+ const next=t.contents.get('Writing/U.md')!;expect(next).toContain('type: writing');expect(next.endsWith(raw)).toBe(true);
+ t.contents.set('Writing/U.md',raw.replace('No properties yet.','External change'));
+ await expect(saveWritingChange(t.app,'Writing/U.md',sha256(raw),{kind:'associate',projectPath:'Projects/P.md',adopt:true},scope)).rejects.toThrow('冲突');
+});
+it('refuses to adopt a different typed entity as writing',async()=>{
+ const raw='---\ntype: problem\n---\n# Q';const t=memoryVault({'Writing/Q.md':raw,'Projects/P.md':'---\ntype: project\n---\n# P'},['Writing']);
+ await expect(saveWritingChange(t.app,'Writing/Q.md',sha256(raw),{kind:'associate',projectPath:'Projects/P.md',adopt:true},scope)).rejects.toThrow();expect(t.modify).not.toHaveBeenCalled();
+});
+it('keeps other project links when associating a draft and changes no manuscript text',async()=>{
+ const original='---\ntype: writing\nproject: "[[Other]]"\nprojects: ["[[Another]]"]\n---\n# Intro\nKeep me.\n';
+ const t=memoryVault({'Writing/U.md':original,'Projects/P.md':'---\ntype: project\n---\n# P'},['Writing']);
+ await saveWritingChange(t.app,'Writing/U.md',sha256(original),{kind:'associate',projectPath:'Projects/P.md'},scope);
+ const next=t.contents.get('Writing/U.md')!;expect(next).toContain('project: "[[Other]]"');expect(next).toContain('[[Another]]');expect(next).toContain('[[Projects/P]]');expect(next.endsWith('# Intro\nKeep me.\n')).toBe(true);
+});

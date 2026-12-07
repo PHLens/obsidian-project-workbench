@@ -101,7 +101,7 @@ Built-in problem notes include a Dataview list under **Reference**. It lists not
 
 ## Writing practice
 
-Configure **Writing directories** with your existing draft folder, then choose **Writing** in a project. Create a draft or associate an existing `type: writing` note. Existing drafts open unchanged; **Enable writing practice** previews the structure before adding it.
+Configure **Writing directories** with your existing draft folder, then choose **Writing** in a project. Create a draft or search existing notes in the writing directories. Associating an untyped note explicitly adds `type: writing` while preserving its prose and existing project links; notes already linked to the current project are labeled. Existing drafts open unchanged; **Enable writing practice** previews the structure before adding it.
 
 Start with a candidate claim and evidence gaps. Introduction, Method, and Experiments each offer a place for an outline, a prose attempt, evidence, feedback, and the next revision. **Continue practice** opens that region in Obsidian’s editor. These prompts support reasoning; they do not score whether a paper is ready.
 
