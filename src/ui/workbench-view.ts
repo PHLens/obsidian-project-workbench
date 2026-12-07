@@ -38,6 +38,8 @@ import { ValidationPlanModal } from './modals/validation-plan-modal';
 import { ResearchReasoningModal } from './modals/research-reasoning-modal';
 import { readValidationPlan } from '../model/validation-plan';
 import { writeResearchAnchor, writeProblemPlan, writeRecordReasoning } from './research-writes';
+import { WritingController } from './writing-controller';
+import { buildWritingIndex } from '../model/writing-index';
 import { ResearchContextStore, researchContextFromFiles } from './research-context-store';
 
 interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; progressHeading?: string; progressTemplatePath?: string; recordResearch?: (options: ProgressCaptureOptions) => Promise<ProgressSaveResult | null>; save?: (value: ColumnPreferences) => void | Promise<void>; }
@@ -45,6 +47,7 @@ type WorkbenchScopeSettings = Partial<WorkbenchDataScope> & { captureDirectories
 
 export const VIEW_TYPE_RESEARCH_WORKBENCH = 'research-workbench';
 export class ResearchWorkbenchView extends ItemView {
+  private writingController?: WritingController;
   private dataScope: WorkbenchDataScope;
   private captureDirectories: CaptureDirectories;
   private inputFallback: string[];
@@ -148,6 +151,7 @@ export class ResearchWorkbenchView extends ItemView {
     this.disposed = true; this.lifecycleVersion++; this.refreshTask = null; this.refreshPending = false;
     this.opened = false;
     this.eventDisposers.splice(0).forEach((dispose) => dispose());
+    this.writingController?.dispose(); this.writingController = undefined;
     this.panelCleanup?.(); this.panelCleanup = undefined; this.researchContext?.dispose(); this.researchContext = undefined;
     this.columnController?.dispose(); this.columnController = undefined; this.columnRoot = undefined;
     this.refreshScheduler?.dispose(); this.closePropertyEditor?.();
@@ -229,6 +233,14 @@ export class ResearchWorkbenchView extends ItemView {
     this.state.expandedNextSteps = this.state.expandedNextSteps.filter(path => this.snapshot!.problems.some(problem => problem.path === path));
     this.cachedEvents = buildTimelineEvents(this.cachedFiles, this.snapshot, { recordDirectories: this.dataScope.recordDirectories });
   }
+  private getWritingController(): WritingController {
+    return this.writingController ??= new WritingController(this.app, {
+      scope: () => ({ writingDirectories: this.dataScope.writingDirectories, templatePaths: Object.values(this.templatePaths) }),
+      projectPath: () => this.projectPath, files: () => this.cachedFiles ?? [],
+      saved: async path => { this.state.writing = { selectedPath: path }; await this.refreshAffected(path); },
+    });
+  }
+  async openWriting(): Promise<void> { this.navigate({ panel: 'writing' }); }
   private captureContext(context?: CaptureContext): CaptureContext {
     if (context?.problemPath) return { ...context, projectPath: context.projectPath ?? (this.snapshot?.problems.some((problem) => problem.path === context.problemPath) ? this.projectPath : undefined) };
     if (context) return context;
@@ -245,7 +257,20 @@ export class ResearchWorkbenchView extends ItemView {
       notes: this.app.vault.getMarkdownFiles().map((file) => ({ path: file.path, title: file.basename })) };
   }
   private actions(): WorkbenchActions {
+    const writing = this.getWritingController();
+    const run = (task: Promise<void>) => { void task.catch(error => new Notice(String(error))); };
     return {
+      writingActions: {
+        selectWriting: path => this.navigate({ panel: 'writing', writing: { selectedPath: path } }),
+        createWriting: () => writing.create(), associateWriting: () => run(writing.associate()),
+        initializeWriting: path => run(writing.initialize(path)), editWritingSummary: path => run(writing.editSummary(path)),
+        editWritingArgument: path => run(writing.editArgument(path)), openWritingRegion: (path, region) => run(writing.open(path, region)),
+        addWritingMaterial: (path, material) => run(writing.material(path, material)), removeWritingMaterial: (path, id) => run(writing.removeMaterial(path, id)),
+        openWritingMaterial: (path, link) => run(writing.source(path, link)), openWritingSettings: () => {
+          const app = this.app as unknown as { setting?: { open(): void; openTabById(id: string): void } };
+          app.setting?.open(); app.setting?.openTabById('research-workbench');
+        },
+      },
       editResearchAnchor: () => void this.editResearchAnchor().catch(error => new Notice(String(error))),
       editValidationPlan: path => void this.editValidationPlan(path).catch(error => new Notice(String(error))),
       supplementRecord: record => void this.supplementRecord(record).catch(error => new Notice(String(error))),
@@ -256,7 +281,7 @@ export class ResearchWorkbenchView extends ItemView {
       setHistoryState: history => { this.state.history = history; },
       goHome: () => this.navigate({ panel: 'workspace', query: '', inboxAssociation: null }),
       goBack: () => this.navigateTo(this.pageHistory.back()), goForward: () => this.navigateTo(this.pageHistory.forward()),
-      selectProject: (path) => this.navigate({ projectPath: path, panel: 'workspace', query: '', inboxAssociation: null, expandedNextSteps: path === this.projectPath ? this.state.expandedNextSteps : [], history: path === this.projectPath ? this.state.history : {} }),
+      selectProject: (path) => this.navigate({ projectPath: path, panel: 'workspace', query: '', inboxAssociation: null, expandedNextSteps: path === this.projectPath ? this.state.expandedNextSteps : [], writing: path === this.projectPath ? this.state.writing : {}, history: path === this.projectPath ? this.state.history : {} }),
       setNextStepsExpanded: (path, expanded) => { this.state.expandedNextSteps = expanded ? [...new Set([...this.state.expandedNextSteps, path])] : this.state.expandedNextSteps.filter(value => value !== path); },
       openNextSteps: problem => { void this.openNextSteps(problem.path).catch(error => new Notice(String(error))); },
       selectPanel: (panel) => { if (panel === 'inbox') { void this.openGlobalInbox(); return; } this.navigate({ panel }); },
@@ -300,7 +325,11 @@ export class ResearchWorkbenchView extends ItemView {
     const active = this.contentEl.ownerDocument.activeElement;
     const composing = active && this.contentEl.contains(active) && active.matches('input.rw-search[data-composing="true"]');
     if (!composing) { this.panelCleanup?.(); this.panelCleanup = undefined; this.columnController?.dispose(); this.columnController = undefined; this.columnRoot = undefined; }
-    const root = renderWorkbench(this.contentEl, { registerPanelCleanup: dispose => { this.panelCleanup = dispose; }, state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0, navigation: { canGoBack: this.pageHistory.canGoBack, canGoForward: this.pageHistory.canGoForward } }, this.actions());
+    const root = renderWorkbench(this.contentEl, { registerPanelCleanup: dispose => { this.panelCleanup = dispose; }, state: this.state, projects: this.cachedProjects, snapshot: this.snapshot, events: this.cachedEvents, inbox: this.inbox, files: this.cachedFiles ?? [], inboxProblemPaths, inputConfigured: this.dataScope.inputDirectories.length > 0,
+      writingContext: { drafts: buildWritingIndex(this.cachedFiles ?? [], { projectPath: this.projectPath, writingDirectories: this.dataScope.writingDirectories }), selectedPath: this.state.writing?.selectedPath,
+        configured: this.dataScope.writingDirectories.length > 0, projectTitle: this.snapshot?.project.title ?? '',
+        projectClaim: this.cachedFiles?.find(file => file.path === this.projectPath) ? String(parseNote(this.cachedFiles.find(file => file.path === this.projectPath)!).frontmatter.paper_claim ?? '') : undefined },
+      navigation: { canGoBack: this.pageHistory.canGoBack, canGoForward: this.pageHistory.canGoForward } }, this.actions());
     if (root !== this.columnRoot) {
       this.columnRoot = root;
       this.columnController = attachColumnLayout(root, this.columnPreferences, value => {

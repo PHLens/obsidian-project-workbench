@@ -20,7 +20,10 @@ import { renderProjectNotePanel } from '../panels/project-note-panel';
 
 import { renderResearchHistoryPanel, type ResearchHistoryActions } from '../panels/research-history-panel';
 
+import { renderWritingPanel, type WritingActions, type WritingPanelContext } from '../panels/writing-panel';
+
 export interface WorkbenchActions extends ResearchHistoryActions {
+  writingActions?: WritingActions;
   goHome: () => void;
   goBack: () => void;
   goForward: () => void;
@@ -74,6 +77,7 @@ export interface WorkbenchRenderContext {
   files?: VaultFile[];
   inboxProblemPaths?: string[];
   inputConfigured?: boolean;
+  writingContext?: WritingPanelContext;
   navigation?: { canGoBack: boolean; canGoForward: boolean };
 }
 export interface WorkbenchLayoutState { regions: string[]; navigation: string[]; actions: string[]; problemRows: Array<{ title: string; status?: string; focus: boolean; source: string }>; emptyProblemState: boolean; }
@@ -121,6 +125,7 @@ function renderWorkbenchContents(container: HTMLElement, context: WorkbenchRende
     empty.createEl('button', { cls: 'rw-button rw-primary', text: '打开收件箱' }).onclick = () => actions.selectPanel('inbox');
     empty.createEl('button', { cls: 'rw-button', text: '新建项目' }).onclick = actions.createProject; return root;
   }
+  if (context.state.panel === 'writing' && context.writingContext && actions.writingActions) { renderWritingPanel(main, context.writingContext, actions.writingActions); return root; }
   if (context.state.panel === 'goals') {
     renderGoalsPanel(main, snapshot, actions.editGoals, (field, anchor) => actions.editProperty(snapshot.project.path, 'project', field, anchor)); return root;
   }
