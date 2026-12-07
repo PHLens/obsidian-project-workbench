@@ -52,7 +52,7 @@ export default class ResearchWorkbenchPlugin extends Plugin {
       this.settings = next;
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_RESEARCH_WORKBENCH)) if (leaf.view instanceof ResearchWorkbenchView) {
         if (changes.templatePaths) leaf.view.setTemplatePaths(next.templatePaths);
-        if (['projectDirectories', 'problemDirectories', 'taskDirectories', 'inputDirectories', 'recordDirectories', 'captureDirectories'].some(key => key in changes)) leaf.view.setDataScope(next);
+        if (['projectDirectories', 'problemDirectories', 'taskDirectories', 'inputDirectories', 'recordDirectories', 'writingDirectories', 'captureDirectories'].some(key => key in changes)) leaf.view.setDataScope(next);
         if ('progressHeading' in changes) leaf.view.setProgressHeading(next.progressHeading);
         if (changes.columnLayout) leaf.view.setColumnPreferences(next.columnLayout);
       }

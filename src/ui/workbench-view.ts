@@ -183,7 +183,7 @@ export class ResearchWorkbenchView extends ItemView {
   private isTemplatePath(path: string): boolean { return path === this.progressTemplatePath || Object.values(this.templatePaths).some((templatePath) => templatePath === path); }
   private requireDirectory(key: keyof WorkbenchDataScope): string {
     const directory = this.dataScope[key][0];
-    const labels: Record<keyof WorkbenchDataScope, string> = { projectDirectories: '项目', problemDirectories: '问题', taskDirectories: '任务', inputDirectories: '待讨论输入', recordDirectories: '进展记录' };
+    const labels: Record<keyof WorkbenchDataScope, string> = { projectDirectories: '项目', problemDirectories: '问题', taskDirectories: '任务', inputDirectories: '待讨论输入', recordDirectories: '进展记录', writingDirectories: '写作' };
     if (!directory) throw new Error(`请先在插件设置中配置${labels[key]}目录。`);
     return directory;
   }
