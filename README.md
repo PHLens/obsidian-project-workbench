@@ -24,6 +24,7 @@ Project Workbench reads existing Markdown files. It does not create a database o
 
 - Projects: `type: project`, `status`, `problems`, `focus_problems`, `current_gate`, `next_milestone`.
 - Problems: `type: problem`, `status`, `stage`, `research_role`, `up`, and the `## Next Step` section.
+- Experiments: `type: experiment`, a `project` link and a `problems` list of links.
 - Tasks: TaskNotes-compatible `status`, `priority`, `due`, `projects`, and `tags` fields.
 - Pending inputs: `pending: true` and `processing_status` (`pending` or `processed`).
 
@@ -108,6 +109,33 @@ Configure **Progress record directories** to include the active Daily Notes fold
 A missing daily note is created from its configured template. Standard title/date/time variables and optional Templater execution are supported. Records use the local date/time displayed when the form opens. Entries for the same problem share a daily section, with individual timestamped records and stable source identifiers. Unrelated journal sections remain intact. Failed saves retain the draft, and a changed destination requires confirming the newly displayed target.
 
 The progress page and recent timeline display individual linked records. **Original / Edit** opens the current record in its daily source, even after preceding text shifts its line. Existing flat timestamp records, compatible research headings, and linked research bullets remain readable. Plain title mentions and links inside code examples do not create associations. Record parsing reuses the existing scoped file caches.
+
+### Link daily progress through an experiment
+
+In **Data scope**, set **Experiment directories** (实验目录) to the folders containing experiment notes and apply the settings. Leave this field empty to disable experiment indexing. Project, problem and daily note directories are configured separately.
+
+For example, a daily entry under `## Research` can consist of:
+
+```markdown
+### 10:30 · Baseline comparison
+
+The two runs had similar latency. A larger sample is needed.
+
+[[Baseline trial]]
+```
+
+With the following frontmatter in `Experiments/Baseline trial.md`, the entry appears on the project timeline and in the linked problem's history:
+
+```yaml
+---
+type: experiment
+project: "[[Projects/Demo Project]]"
+problems:
+  - "[[Problems/Precision Study]]"
+---
+```
+
+The index follows one hop through the experiment's current properties, not links in its body. Changing these properties updates the associations of earlier entries on refresh. Use a unique filename or a vault-relative path to disambiguate a link. Explicit project or problem selections on native records take precedence. Reading an entry requires no block ID or plugin comment and never rewrites the daily note.
 
 QuickAdd is optional. [The adapter example](examples/quickadd-record-research.js) forwards an existing QuickAdd shortcut to the native API. When adapting a script shared with other record modes, delegate only its research branch. The Workbench command and buttons work with QuickAdd disabled.
 

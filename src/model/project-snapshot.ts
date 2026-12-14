@@ -5,7 +5,7 @@ export type { VaultFile } from './types';
 import { linkMatches, resolveProblemScope } from './types';
 import { isPathInDirectories, resolveDataScope } from './data-scope';
 import { buildInboxIndex, inboxForProject } from './inbox';
-import { projectProgressRecords } from './progress-index';
+import { projectProgressRecords, type ProgressIndexOptions } from './progress-index';
 import { problemOverview, readNextSteps } from './next-steps';
 
 function asString(value: unknown): string | undefined { return typeof value === 'string' && value.trim() ? value.trim() : undefined; }
@@ -48,7 +48,7 @@ export function resolveProjectProblems(project: Note, notes: Note[]): { confirme
   return { confirmed: problems, empty: problems.length === 0 };
 }
 
-export function buildProjectSnapshot(files: VaultFile[], projectPath: string, options: { includeArchived?: boolean; projectDirectories?: string[]; problemDirectories?: string[]; taskDirectories?: string[]; inputDirectories?: string[]; recordDirectories?: string[]; progressHeading?: string } = { includeArchived: true }): ProjectSnapshot {
+export function buildProjectSnapshot(files: VaultFile[], projectPath: string, options: Omit<ProgressIndexOptions, 'allRecords'> & { includeArchived?: boolean; taskDirectories?: string[]; inputDirectories?: string[] } = { includeArchived: true }): ProjectSnapshot {
   const dataScope = resolveDataScope(options);
   const notes = parseNotes(files);
   const project = notes.find((note) => note.path === projectPath);

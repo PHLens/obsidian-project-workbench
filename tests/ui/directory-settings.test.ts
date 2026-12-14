@@ -23,10 +23,13 @@ describe('directory settings', () => {
     for (const label of ['项目目录', '问题目录', '任务目录', '资料默认目录', '进展记录目录']) test.change(label, '');
     test.change('论文保存目录', 'Library/Papers, Library/Reviews');
     test.change('想法保存目录', 'Ideas');
+    test.change('实验目录', 'Lab, Trials');
+    expect(test.settings.experimentDirectories).toEqual([]);
     expect(test.settings.projectDirectories).toEqual(['Projects']); expect(test.saveSettings).not.toHaveBeenCalled();
     test.apply(); await flushUi();
     expect(test.settings).toMatchObject({ projectDirectories: [], problemDirectories: [], taskDirectories: [], inputDirectories: [], recordDirectories: [], captureDirectories: { paper: ['Library/Papers', 'Library/Reviews'], idea: ['Ideas'], note: [] }, density: 'comfortable' });
     expect(test.saveSettings).toHaveBeenCalledTimes(1);
+    expect(test.settings.experimentDirectories).toEqual(['Lab', 'Trials']);
   });
   it('retains invalid draft text and leaves every setting unapplied', async () => {
     const test = setup(); test.change('项目目录', 'NewProjects'); test.change('论文保存目录', '../Outside'); test.apply(); await flushUi();
