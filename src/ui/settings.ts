@@ -21,7 +21,7 @@ export class ResearchWorkbenchSettingTab extends PluginSettingTab {
     };
     templateSetting('项目模板', 'project'); templateSetting('问题模板', 'problem'); templateSetting('任务模板', 'task'); templateSetting('论文模板', 'paper'); templateSetting('想法模板', 'idea'); templateSetting('笔记模板', 'note');
     new Setting(this.containerEl).setName('Data scope').setHeading();
-    const scopeKeys: (keyof WorkbenchDataScope)[] = ['projectDirectories', 'problemDirectories', 'taskDirectories', 'inputDirectories', 'recordDirectories'];
+    const scopeKeys: (keyof WorkbenchDataScope)[] = ['projectDirectories', 'problemDirectories', 'experimentDirectories', 'taskDirectories', 'inputDirectories', 'recordDirectories'];
     const capture = normalizeCaptureDirectories(plugin.settings.captureDirectories);
     const drafts = new Map<string, { name: string; value: string }>();
     const controls: HTMLInputElement[] = [];
@@ -34,6 +34,7 @@ export class ResearchWorkbenchSettingTab extends PluginSettingTab {
     };
     directorySetting('项目目录', '只读取和监听这些目录中的项目 Markdown。路径相对 Vault 根目录，多个目录用逗号分隔。', 'projectDirectories', plugin.settings.projectDirectories);
     directorySetting('问题目录', '只读取这些目录中的研究问题。', 'problemDirectories', plugin.settings.problemDirectories);
+    directorySetting('实验目录', '从日记链接的实验笔记读取 project 和 problems 关联。留空不索引实验。', 'experimentDirectories', plugin.settings.experimentDirectories);
     directorySetting('任务目录', '只读取这些目录中的任务。', 'taskDirectories', plugin.settings.taskDirectories);
     directorySetting('资料默认目录', '资料类型未单独配置时使用这些目录；第一项为默认保存位置。', 'inputDirectories', plugin.settings.inputDirectories);
     directorySetting('进展记录目录', '读取这些目录中的研究进展，并限制日记写入范围；日记目录、日期格式和模板沿用 Daily Notes 设置。', 'recordDirectories', plugin.settings.recordDirectories);

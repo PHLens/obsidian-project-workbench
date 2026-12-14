@@ -39,6 +39,7 @@ import { ResearchReasoningModal } from './modals/research-reasoning-modal';
 import { readValidationPlan } from '../model/validation-plan';
 import { writeResearchAnchor, writeProblemPlan, writeRecordReasoning } from './research-writes';
 import { ResearchContextStore, researchContextFromFiles } from './research-context-store';
+import { ambiguousBasenames } from '../model/progress-index';
 
 interface ColumnStorage { preferences?: Partial<ColumnPreferences>; templatePaths?: Partial<TemplatePaths>; progressHeading?: string; progressTemplatePath?: string; recordResearch?: (options: ProgressCaptureOptions) => Promise<ProgressSaveResult | null>; save?: (value: ColumnPreferences) => void | Promise<void>; }
 type WorkbenchScopeSettings = Partial<WorkbenchDataScope> & { captureDirectories?: Partial<CaptureDirectories> };
@@ -58,6 +59,7 @@ export class ResearchWorkbenchView extends ItemView {
   private columnRoot?: HTMLElement;
   private snapshot: ProjectSnapshot | null = null;
   private cachedFiles: VaultFile[] | null = null;
+  private duplicateNames?: ReadonlySet<string>;
   private cachedProjects: ProjectSummary[] = [];
   private cachedEvents: TimelineEvent[] = [];
   private inbox: InboxEntry[] = [];
@@ -183,13 +185,15 @@ export class ResearchWorkbenchView extends ItemView {
   private isTemplatePath(path: string): boolean { return path === this.progressTemplatePath || Object.values(this.templatePaths).some((templatePath) => templatePath === path); }
   private requireDirectory(key: keyof WorkbenchDataScope): string {
     const directory = this.dataScope[key][0];
-    const labels: Record<keyof WorkbenchDataScope, string> = { projectDirectories: '项目', problemDirectories: '问题', taskDirectories: '任务', inputDirectories: '待讨论输入', recordDirectories: '进展记录' };
+    const labels: Record<keyof WorkbenchDataScope, string> = { projectDirectories: '项目', problemDirectories: '问题', experimentDirectories: '实验', taskDirectories: '任务', inputDirectories: '待讨论输入', recordDirectories: '进展记录' };
     if (!directory) throw new Error(`请先在插件设置中配置${labels[key]}目录。`);
     return directory;
   }
   private async files(generation = this.lifecycleVersion): Promise<VaultFile[]> {
     const directories = allDataDirectories(this.dataScope);
-    const files = this.app.vault.getMarkdownFiles().filter((file) => !this.isTemplatePath(file.path) && isPathInDirectories(file.path, directories));
+    const markdown = this.app.vault.getMarkdownFiles();
+    this.duplicateNames = this.dataScope.experimentDirectories.length ? ambiguousBasenames(markdown) : undefined;
+    const files = markdown.filter((file) => !this.isTemplatePath(file.path) && isPathInDirectories(file.path, directories));
     const forced = new Set(this.dirtyPaths); this.dirtyPaths.clear();
     return this.fileCache.load(files, (file) => this.app.vault.read(file), forced, () => !this.disposed && generation === this.lifecycleVersion);
   }
@@ -225,7 +229,7 @@ export class ResearchWorkbenchView extends ItemView {
     if (!this.cachedProjects.length) { this.snapshot = null; this.cachedEvents = []; this.projectPath = ''; this.state.projectPath = ''; this.state.expandedNextSteps = []; return; }
     if (!this.cachedProjects.some((project) => project.path === this.projectPath)) { this.projectPath = this.cachedProjects[0].path; this.state.expandedNextSteps = []; }
     this.state.projectPath = this.projectPath;
-    this.snapshot = buildProjectSnapshot(this.cachedFiles, this.projectPath, { includeArchived: this.state.includeArchived, ...this.dataScope, progressHeading: this.progressHeading });
+    this.snapshot = buildProjectSnapshot(this.cachedFiles, this.projectPath, { includeArchived: this.state.includeArchived, ...this.dataScope, progressHeading: this.progressHeading, ambiguousBasenames: this.duplicateNames });
     this.state.expandedNextSteps = this.state.expandedNextSteps.filter(path => this.snapshot!.problems.some(problem => problem.path === path));
     this.cachedEvents = buildTimelineEvents(this.cachedFiles, this.snapshot, { recordDirectories: this.dataScope.recordDirectories });
   }
@@ -358,7 +362,7 @@ export class ResearchWorkbenchView extends ItemView {
   getResearchRecords(projectPath?: string, problemPath?: string): ChangeSummary[] | undefined {
     if (!this.cachedFiles || this.dirtyPaths.size || this.refreshTask || this.disposed) return undefined;
     if (projectPath === this.projectPath && this.snapshot) return this.snapshot.records;
-    return researchContextFromFiles(this.cachedFiles, this.researchSettings(), projectPath, problemPath).records;
+    return researchContextFromFiles(this.cachedFiles, this.researchSettings(), projectPath, problemPath, this.duplicateNames).records;
   }
   private contextStore(): ResearchContextStore { return this.researchContext ??= new ResearchContextStore(this.app, () => this.researchSettings(), path => this.isTemplatePath(path)); }
   private async refreshResearch(path: string): Promise<void> {

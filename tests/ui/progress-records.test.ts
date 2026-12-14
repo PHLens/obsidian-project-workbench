@@ -7,6 +7,27 @@ import { appendProgressRecord } from '../../src/model/progress-markdown';
 import { ResearchWorkbenchView } from '../../src/ui/workbench-view';
 
 afterEach(() => vi.unstubAllGlobals());
+it('opens the original daily section and avoids ambiguous experiment names without reading unrelated files', async () => {
+  setupDom();
+  const daily = 'Journal/2026-11-30.md';
+  const test = interactiveVault({
+    'Projects/P.md': '---\ntype: project\n---',
+    'Lab/Trial.md': '---\ntype: experiment\nproject: "[[Projects/P]]"\n---',
+    'Lab/Shared.md': '---\ntype: experiment\nproject: "[[Projects/P]]"\n---',
+    'Outside/Shared.md': '# Writing draft',
+    [daily]: '## Research\n\n### 09:20 · Check\n\nSummary.\n\n[[Trial]]\n\n### 11:00 · Different note\n[[Shared]]',
+  });
+  const scope = { projectDirectories: ['Projects'], experimentDirectories: ['Lab'], recordDirectories: ['Journal'] };
+  const view = new ResearchWorkbenchView({ app: test.app } as unknown as WorkspaceLeaf, scope);
+  await view.onOpen();
+  expect(view.getResearchRecords('Projects/P.md')?.map(record => record.title)).toEqual(['Check']);
+  expect(test.read.mock.calls.map(([file]) => file.path)).not.toContain('Outside/Shared.md');
+  document.querySelector<HTMLButtonElement>('.rw-sidebar [aria-label="进展记录"]')!.click();
+  document.querySelector<HTMLButtonElement>('.rw-progress-entry [data-action=open-record]')!.click();
+  await flushUi();
+  expect(test.openFile).toHaveBeenCalledWith(test.files.get(daily), { eState: { line: 2 } });
+  view.onunload();
+});
 it('disambiguates duplicate legacy timestamps by their problem group after earlier text moves', async () => {
   setupDom();
   const daily = '## Research\n\n### [[Problems/Q]]\n\n#### 09:20\n\nFirst observation.\n\n### [[Problems/R]]\n\n#### 09:20\n\nSecond observation.\n';

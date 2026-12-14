@@ -9,6 +9,46 @@ const otherQuestion = { path: 'Problems/R.md', content: '---\ntype: problem\n---
 const draft: ProgressDraft = { id: 'entry-one', date: '2026-11-30', time: '14:30', title: 'Measured result', body: 'Measured a baseline.', project: { path: project.path, title: 'Project P' }, problem: { path: question.path, title: 'Question Q' } };
 const options = { projectDirectories: ['Projects'], problemDirectories: ['Problems'], recordDirectories: ['Journal'] };
 
+describe('experiment-linked progress', () => {
+  const scope = { ...options, experimentDirectories: ['Lab'] };
+  const trial = { path: 'Lab/Trial.md', content: '---\ntype: experiment\nproject: "[[P]]"\nproblems: ["[[Q]]", "[[Problems/Second.md|Second]]", "[[Missing]]"]\n---\n[[Problems/R]]' };
+  const second = { ...question, path: 'Problems/Second.md' };
+  const notes = [project, question, second, other, otherQuestion, trial];
+  const daily = (body: string) => ({ path: 'Journal/2026-11-30.md', content: '## Research\n\n### 12:00 · Result\n\n' + body });
+
+  it('inherits one hop for plain and ID-only entries, preserving separate sources and explicit selections', () => {
+    const body = 'Summary.\n\n[[Trial]] [[Q]]';
+    const idOnly = '<!-- workbench-progress {"id":"old-entry"} -->\n[[Lab/Trial#Result|Details]] [[Q]]\n\n^wb-progress-old-entry';
+    const journal = daily(body + '\n\n### 12:10 · Detail\n\n' + idOnly);
+    const native = appendProgressRecord(journal.content,
+      { ...draft, project: undefined, problem: { path: otherQuestion.path, title: 'R' }, body });
+    const files = [...notes, { ...journal, content: native.content }];
+    const snapshot = buildProjectSnapshot(files, project.path, scope);
+    expect(snapshot.records).toHaveLength(2);
+    for (const record of snapshot.records) {
+      expect(record.projectPaths).toEqual([project.path]);
+      expect(record.problemPaths).toEqual([question.path, second.path]);
+    }
+    expect(buildTimelineEvents(files, snapshot, scope).map(e => e.title)).toEqual(['Detail', 'Result']);
+    expect(snapshot.records[1]).toMatchObject({ body, heading: '12:00 · Result', line: 2 });
+    expect(snapshot.records[1].entryId).toBeUndefined();
+    expect(buildProjectSnapshot(files, other.path, scope).records.map(r => r.entryId)).toEqual([draft.id]);
+  });
+
+  it('requires a unique, scoped experiment and typed links, without following unrelated notes or code', () => {
+    const collision = { path: 'Lab/other/Trial.md', content: '---\ntype: writing\n---' };
+    const files = [...notes, collision, { ...trial, path: 'Lab/Report.md', content: trial.content.replace('experiment', 'writing') },
+      { ...trial, path: 'LabArchive/Old.md' }, daily('[[Trial]] [[Report]] [[Old]] `[[Lab/Trial]]`')];
+    expect(buildProjectSnapshot(files, project.path, scope).records).toEqual([]);
+    const exact = [...files, { ...daily('[[Lab/Trial]]'), path: 'Journal/2026-12-01.md' }];
+    expect(buildProjectSnapshot(exact, project.path, scope).records).toHaveLength(1);
+    const disabled = { ...scope, experimentDirectories: [] };
+    expect(buildProjectSnapshot(exact, project.path, disabled).records).toEqual([]);
+    expect(buildProjectSnapshot([...notes, daily('[[q]]')], project.path, disabled).records).toEqual([]);
+    expect(buildProjectSnapshot([...notes, daily('[[Q]]')], project.path, disabled).records).toHaveLength(1);
+  });
+});
+
 describe('individual progress indexing', () => {
   it('retains problem-only records after Obsidian updates visible links for a renamed problem', () => {
     const raw = appendProgressRecord('## Research\n', { ...draft, project: undefined }).content.replace('[[Problems/Q|Question Q]]', '[[Problems/Renamed|Question Q]]');
